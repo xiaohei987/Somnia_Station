@@ -1,0 +1,70 @@
+# Somnia Station
+
+餐饮**堂食扫码点餐系统** —— 顾客扫桌台二维码，在手机浏览器中自助点餐下单；商家通过 App 实时接单，并一站式管理菜品、桌台、门店与营业数据。
+
+> **当前阶段：需求文档阶段。** PRD 已编写，技术选型待团队讨论（见各端 `docs/adr/0001`），尚未开始编码。
+
+## 产品组成
+
+| 端 | 目录 | 形态 | 框架 | 使用者 |
+| --- | --- | --- | --- | --- |
+| 顾客端 | `web/` | 移动端 Web（浏览器 / 微信内置浏览器） | Flutter（统一） | 到店顾客 |
+| 商家端 | `app/` | 移动 App（Android 优先，iOS 随后） | Flutter（统一） | 门店店员、店长 |
+
+## 仓库结构
+
+```
+Somnia_Station/
+├── README.md                    # 本文件
+├── docs/
+│   └── prd/                     # 产品级共享文档（所有下游文档的源头）
+│       ├── prd-overview.md      # 总体 PRD：背景、角色、全局流程、里程碑、开放问题
+│       ├── prd-web-client.md    # 顾客端 Web PRD
+│       ├── prd-merchant-app.md  # 商家端 App PRD
+│       └── prd-api-draft.md     # 接口草案（后端选型确定后拆分为正式接口文档）
+├── web/                         # 顾客端（Flutter Web，暂无代码）
+│   └── docs/
+│       ├── spec/
+│       │   ├── features/        # 功能文档（由 PRD 拆解而来）
+│       │   ├── api/             # 接口文档
+│       │   └── changes.md       # 变更文档
+│       └── adr/                 # 架构决策记录
+└── app/                         # 商家端（Flutter App，暂无代码）
+    └── docs/
+        ├── spec/
+        │   ├── features/
+        │   ├── api/
+        │   └── changes.md
+        └── adr/
+```
+
+## 文档体系与阅读顺序
+
+1. **PRD**（`docs/prd/`）：产品需求总纲，先读总体 PRD，再读对应端 PRD；
+2. **spec**（各端 `docs/spec/`）：PRD 评审通过后拆解——
+   - `features/`：功能文档，把 FR-xx 拆成可开发、可验收的功能条目；
+   - `api/`：正式接口文档（草案阶段见 `docs/prd/prd-api-draft.md`）；
+   - `changes.md`：变更文档，**任何** PRD/spec/ADR 的修改都必须在此登记；
+3. **ADR**（各端 `docs/adr/`）：记录技术决策「为什么这样选」，当前 `0001-技术栈选型` 状态为 **Proposed 待讨论**。
+
+流程约定：PRD 定稿 → 拆解 spec（features + api）→ ADR 评审通过 → 搭建工程开发。开发期间的需求/设计变更：先改 PRD 或 spec，再登记到对应端的 `changes.md`。
+
+## 协作约定
+
+- 主分支 `main`；功能分支 `feature/<端>-<简述>`；文档分支 `docs/<简述>`；
+- 提交信息前缀：`docs:` / `feat(web):` / `feat(app):` / `fix:` / `chore:`；
+- 修改 PRD 或 spec 的合并请求必须同步更新对应端 `changes.md`；
+- 文档语言：中文。
+
+## 当前进展
+
+- [x] 仓库初始化（结构 + 文档规范）
+- [x] PRD 编写（总体 / 顾客端 / 商家端 / 接口草案）
+- [ ] 技术选型讨论（见 `web/docs/adr/0001`、`app/docs/adr/0001`、总体 PRD 开放问题 Q5）
+- [ ] spec 功能文档与接口文档拆解
+- [ ] 搭建 Flutter 工程（web / app）
+- [ ] 后端选型与搭建
+
+## 远程仓库
+
+- Gitee：<https://gitee.com/xiaoheiyaya/somnia_-station>（origin）

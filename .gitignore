@@ -1,0 +1,30 @@
+# ===== IDE / 编辑器 =====
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+
+# ===== 操作系统 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 本地工具会话状态 =====
+.mimosa/
+.zcode/
+
+# ===== Flutter / Dart（创建工程后生效，先行预留） =====
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.lock.tmp
+
+# ===== 密钥与环境（后端确定后按需调整） =====
+.env
+.env.*
+*.key
