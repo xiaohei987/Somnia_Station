@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v0.1（**草案**） |
+| 文档版本 | v0.2（**草案**） |
 | 状态 | 待团队评审，随技术选型（总体 PRD Q5）更新 |
 | 编写日期 | 2026-11-01 |
 | 下游落地 | 评审通过后拆分至各端 `docs/spec/api/` 成为正式接口文档 |
@@ -61,10 +61,10 @@
 
 | 方法 | 路径 | 角色 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/menu` | 顾客 | 当前门店**上架**菜单（分类 + 菜品，含售罄与价格） |
-| GET | `/merchant/dishes` | 商家 | 全量菜品（含已下架） |
-| POST | `/merchant/dishes` | 商家 | 新增菜品 |
-| PUT | `/merchant/dishes/{id}` | 商家 | 修改菜品（价格/名称/描述/图片） |
+| GET | `/menu` | 顾客 | 当前门店**上架**菜单（分类 + 菜品，含售罄、价格与规格组） |
+| GET | `/merchant/dishes` | 商家 | 全量菜品（含已下架、含规格组） |
+| POST | `/merchant/dishes` | 商家 | 新增菜品（可含规格组配置） |
+| PUT | `/merchant/dishes/{id}` | 商家 | 修改菜品（价格/名称/描述/图片/规格组） |
 | PATCH | `/merchant/dishes/{id}/status` | 商家 | 状态切换，body：`{ "status": "on" \| "off" \| "soldout" }` |
 | POST | `/merchant/categories` | 店长 | 新增分类 |
 | PUT / DELETE | `/merchant/categories/{id}` | 店长 | 编辑 / 删除分类 |
@@ -73,7 +73,7 @@
 
 | 方法 | 路径 | 角色 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/orders` | 顾客 | 下单（明细、就餐人数、备注）→ 订单对象 |
+| POST | `/orders` | 顾客 | 下单（明细含规格、用餐方式 `dine_in` / `takeaway`【M2】、就餐人数、备注）→ 订单对象；打包自取单额外返回 `pickupNo` |
 | GET | `/orders/{id}` | 顾客 | 订单详情（顾客端轮询状态用） |
 | GET | `/merchant/orders?status=&page=` | 商家 | 订单列表（按状态筛选，时间倒序） |
 | GET | `/merchant/orders/{id}` | 商家 | 订单详情 |
@@ -106,14 +106,17 @@
 
 ```json
 {
+  "diningType": "dine_in",
   "items": [
-    { "dishId": "d1001", "quantity": 2 },
+    { "dishId": "d1001", "skuId": "d1001-mid-spicy-large", "quantity": 2 },
     { "dishId": "d1003", "quantity": 1 }
   ],
   "diners": 3,
-  "note": "不要香菜，微辣"
+  "note": "不要香菜"
 }
 ```
+
+> `skuId` 是「菜品 + 规格组合」的销售单元 ID（多规格菜品必传；无规格菜品可省略，服务端回退到默认 SKU）。口味类偏好（如辣度）应通过结构化规格表达，`note` 仅承接规格无法覆盖的自由备注。
 
 响应 `data`：
 
@@ -121,14 +124,17 @@
 {
   "orderId": "o20261101001",
   "status": "pending_pay",
+  "diningType": "dine_in",
   "table": { "id": "t03", "name": "3号桌" },
-  "amount": { "total": 15600 },
+  "amount": { "total": 16600 },
   "items": [
-    { "dishId": "d1001", "name": "水煮鱼", "price": 5800, "quantity": 2 }
+    { "dishId": "d1001", "skuId": "d1001-mid-spicy-large", "name": "水煮鱼", "specs": ["中辣", "大份"], "price": 6300, "quantity": 2 }
   ],
   "createdAt": "2026-11-01T12:30:00Z"
 }
 ```
+
+> 多规格时 `price` 为按差价计算后的实际单价（5800 基准价 + 500 大份差价）。打包自取单（M2）为 `"diningType": "takeaway"`，无 `table` 字段，改为返回 `"pickupNo": "P-17"`。
 
 失败示例（菜品售罄）：`{ "code": 1001, "message": "菜品「酸梅汤」已售罄", "data": null }`
 
@@ -156,6 +162,22 @@
           "id": "d1001",
           "name": "水煮鱼",
           "price": 5800,
+          "specs": [
+            {
+              "groupId": "sg01", "name": "辣度", "required": true,
+              "options": [
+                { "id": "op01", "name": "不辣", "priceDelta": 0 },
+                { "id": "op02", "name": "中辣", "priceDelta": 0 }
+              ]
+            },
+            {
+              "groupId": "sg02", "name": "份量", "required": true,
+              "options": [
+                { "id": "op03", "name": "小份", "priceDelta": 0 },
+                { "id": "op04", "name": "大份", "priceDelta": 500 }
+              ]
+            }
+          ],
           "image": "https://…/d1001.jpg",
           "description": "…",
           "monthlySales": 321,
@@ -166,6 +188,8 @@
   ]
 }
 ```
+
+> `price` 为基准价，实际单价 = 基准价 + 所选各规格选项 `priceDelta` 之和；`specs` 缺失或为空数组表示无规格菜品（顾客端直接以基准价加购）。
 
 ### 4.4 桌台会话 `POST /sessions`
 
@@ -205,6 +229,7 @@
 | 1002 | 门店未营业，下单失败 |
 | 1003 | 桌台已停用 |
 | 1004 | 桌台号已存在（桌台管理） |
+| 1005 | 所选规格已失效或被调整，下单失败 |
 | 500x | 服务器内部错误 |
 
 > 完整错误码表在正式接口文档中维护，本表仅约定骨架。
@@ -221,3 +246,4 @@
 | 日期 | 版本 | 变更 | 提出人 |
 | --- | --- | --- | --- |
 | 2026-11-01 | v0.1 | 初稿 | — |
+| 2026-11-01 | v0.2 | 菜品模型新增规格组（specs/priceDelta）与销售单元（skuId）；下单接口新增 diningType（堂食/打包自取）与打包单 pickupNo；新增错误码 1005 | 产品决策：多规格进 M1、打包自取（扫桌台码后选择）进 M2 |
