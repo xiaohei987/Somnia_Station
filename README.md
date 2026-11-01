@@ -64,7 +64,8 @@ Somnia_Station/
 - [ ] 技术选型讨论（商家端 `app/docs/adr/0001`；后端选型见总体 PRD Q5）
 - [x] spec 功能文档与接口文档拆解（顾客端 web：基于 PRD v0.2，F-W001~F-W015 + 5 篇接口文档，草案待评审）
 - [ ] spec 功能文档与接口文档拆解（商家端 app）
-- [ ] 搭建 Flutter 工程（web / app）
+- [x] 搭建 Flutter 工程（顾客端 web：F-W001~F-W015 已实现，含 mock 模式与测试，2026-11-01）
+- [ ] 搭建 Flutter 工程（商家端 app）
 - [ ] 后端选型与搭建
 
 ## 远程仓库
