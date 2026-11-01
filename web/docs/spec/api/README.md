@@ -1,16 +1,23 @@
 # 顾客端 · 接口文档（Spec · API）
 
-## 当前状态：草案阶段
+## 当前状态：正式接口已可用
 
-接口的**草案**统一维护在：[docs/prd/prd-api-draft.md](../../../docs/prd/prd-api-draft.md)。
+正式接口文档（后端实现同步）：[`backend/docs/spec/api/`](../../../../backend/docs/spec/api/README.md)，在线可交互：`http://<host>:8000/api/docs`。
 
-待后端技术选型（总体 PRD Q5）确定且接口评审通过后，本目录承接**正式接口文档**（按模块拆分，一模块一文档），顾客端只使用草案中「角色 = 顾客」的接口。
+历史草案：[docs/prd/prd-api-draft.md](../../../../docs/prd/prd-api-draft.md)（已被正式文档覆盖）。
 
-## 接口文档索引（待建立）
+顾客端只使用「角色 = 顾客」的接口：`POST /sessions`、`GET /tables/{tableCode}`、`GET /menu`、`POST /orders`、`GET /orders`、`GET /orders/{id}`、`POST /service-calls`（P1）。
 
-| 模块 | 文档 | 状态 |
+## 接口文档索引
+
+| 模块 | 正式文档 | 状态 |
 | --- | --- | --- |
-| （示例）桌台会话 | `session.md`（待创建） | 未开始 |
+| 桌台会话 | [`backend/docs/spec/api/auth.md`](../../../../backend/docs/spec/api/auth.md) | 已实现 |
+| 菜单 / 桌台信息 | [`backend/docs/spec/api/menu.md`](../../../../backend/docs/spec/api/menu.md) | 已实现 |
+| 下单 / 订单状态 | [`backend/docs/spec/api/orders.md`](../../../../backend/docs/spec/api/orders.md) | 已实现 |
+| 呼叫服务 | [`backend/docs/spec/api/merchant.md`](../../../../backend/docs/spec/api/merchant.md) §呼叫服务 | 已实现（P1） |
+
+> 本端如需二次拆解（一模块一文档、附 Flutter 侧封装约定），按下方模板在本目录创建，勿复制事实到两处。
 
 ## 接口文档模板
 

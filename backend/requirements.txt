@@ -1,0 +1,5 @@
+# Somnia Station 后端依赖（Python 3.8+）
+# 全部为纯 Python 依赖，无系统级编译需求，可直接在门店 Windows 主机运行
+fastapi==0.124.4
+uvicorn==0.33.0
+segno==1.6.6

@@ -1,0 +1,219 @@
+"""端到端冒烟测试：覆盖 PRD 主流程（扫码 → 菜单 → 下单 → 接单 → 完成 → 统计）。
+
+用法：先 `python run.py`，再 `python tests/smoke_test.py [http://127.0.0.1:8000]`
+"""
+from __future__ import annotations
+
+import json
+import sys
+import urllib.error
+import urllib.request
+from typing import Any, Dict, Optional, Tuple
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000").rstrip("/")
+API = BASE + "/api/v1"
+PASSED = []
+FAILED = []
+
+# Windows 控制台默认 GBK，强制 UTF-8 输出，避免打印中文/符号报错
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except (AttributeError, ValueError):
+    pass
+
+
+def call(method: str, path: str, body: Optional[Dict[str, Any]] = None, token: Optional[str] = None,
+         raw: bool = False) -> Tuple[int, Any]:
+    data = None
+    headers = {}
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = urllib.request.Request(API + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            payload = response.read()
+            if raw:
+                return response.status, payload
+            return response.status, json.loads(payload.decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        text = error.read().decode("utf-8", "ignore")
+        try:
+            return error.code, json.loads(text)
+        except ValueError:
+            return error.code, {"raw": text}
+
+
+def check(name: str, condition: bool, detail: str = "") -> None:
+    if condition:
+        PASSED.append(name)
+        print("  ✅ %s" % name)
+    else:
+        FAILED.append("%s %s" % (name, detail))
+        print("  ❌ %s %s" % (name, detail))
+
+
+def code_of(payload) -> int:
+    return payload.get("code") if isinstance(payload, dict) else -999
+
+
+def main() -> int:
+    print("=> 目标：%s" % BASE)
+
+    print("\n[1] 健康检查与桌台信息")
+    status, payload = call("GET", "/health")
+    check("健康检查返回 200", status == 200, str(status))
+    status, payload = call("GET", "/tables/t-a1b2c3")
+    check("桌台码解析成功", code_of(payload) == 0, str(payload)[:200])
+    check("桌台返回桌名", code_of(payload) == 0 and payload["data"]["table"]["name"] == "3号桌")
+    status, payload = call("GET", "/tables/t-not-exist")
+    check("无效桌台码返回 4041", code_of(payload) == 4041, str(payload)[:120])
+
+    print("\n[2] 顾客扫码会话 + 菜单")
+    status, payload = call("POST", "/sessions", {"tableCode": "t-a1b2c3", "deviceInfo": {"ua": "smoke"}})
+    check("会话建立成功", code_of(payload) == 0, str(payload)[:200])
+    table_token = payload["data"]["tableToken"] if code_of(payload) == 0 else None
+    check("会话返回桌台与门店", code_of(payload) == 0 and payload["data"]["store"]["name"])
+    status, payload = call("GET", "/menu")
+    check("菜单返回分类", code_of(payload) == 0 and len(payload["data"]["categories"]) >= 3)
+    dishes = [d for c in payload["data"]["categories"] for d in c["dishes"]]
+    check("菜单含菜品", len(dishes) >= 10, str(len(dishes)))
+    check("下架菜品不出现在顾客菜单", all(d["status"] != "off" for d in dishes))
+    soldout = [d for d in dishes if d["status"] == "soldout"]
+    check("售罄菜品带售罄标记", bool(soldout) and soldout[0]["soldOut"] is True)
+
+    print("\n[3] 顾客下单")
+    normal = [d for d in dishes if d["status"] == "on"][:2]
+    items = [{"dishId": normal[0]["id"], "quantity": 2}, {"dishId": normal[1]["id"], "quantity": 1}]
+    expect_total = normal[0]["price"] * 2 + normal[1]["price"]
+    status, payload = call("POST", "/orders", {"items": items, "diners": 3, "note": "不要香菜",
+                                               "clientOrderNo": "smoke-1"}, table_token)
+    check("下单成功", code_of(payload) == 0, str(payload)[:300])
+    order = payload["data"] if code_of(payload) == 0 else {}
+    check("线下模式直接进待接单", order.get("status") == "pending_accept", str(order.get("status")))
+    check("服务端计算金额正确", order.get("amount", {}).get("total") == expect_total,
+          "%s vs %s" % (order.get("amount", {}).get("total"), expect_total))
+    check("订单绑定桌台", (order.get("table") or {}).get("name") == "3号桌")
+
+    status, payload = call("POST", "/orders", {"items": items, "diners": 3, "clientOrderNo": "smoke-1"}, table_token)
+    check("同一 clientOrderNo 幂等返回原单", code_of(payload) == 0 and payload["data"]["orderId"] == order.get("orderId"))
+
+    if soldout:
+        status, payload = call("POST", "/orders", {"items": [{"dishId": soldout[0]["id"], "quantity": 1}]}, table_token)
+        check("售罄菜下单被拦截（1001）", code_of(payload) == 1001, str(payload)[:120])
+
+    status, payload = call("GET", "/orders/" + order["orderId"], token=table_token)
+    check("顾客可查本桌订单", code_of(payload) == 0)
+    check("订单详情含时间线", len(payload["data"].get("timeline", [])) >= 1)
+
+    print("\n[4] 越权校验")
+    status, payload = call("POST", "/sessions", {"tableCode": "t-d4e5f6"})
+    other_token = payload["data"]["tableToken"]
+    status, payload = call("GET", "/orders/" + order["orderId"], token=other_token)
+    check("其他桌会话查不到本桌订单（4040）", code_of(payload) == 4040, str(payload)[:120])
+    status, payload = call("GET", "/menu", token=None)
+    check("无 token 也能看菜单（只读）", code_of(payload) == 0)
+
+    print("\n[5] 商家登录与订单流转")
+    status, payload = call("POST", "/auth/merchant/login", {"username": "manager", "password": "manager123"})
+    check("店长登录成功", code_of(payload) == 0, str(payload)[:200])
+    merchant_token = payload["data"]["accessToken"]
+    staff_token = None
+    status, payload = call("POST", "/auth/merchant/login", {"username": "staff", "password": "staff123"})
+    check("店员登录成功", code_of(payload) == 0)
+    staff_token = payload["data"]["accessToken"] if code_of(payload) == 0 else None
+
+    status, payload = call("POST", "/auth/merchant/login", {"username": "manager", "password": "bad"})
+    check("错误密码被拒（4010）", code_of(payload) == 4010)
+
+    status, payload = call("GET", "/merchant/orders?status=pending_accept", token=merchant_token)
+    check("商家待接单列表含新订单", code_of(payload) == 0 and payload["data"]["total"] >= 1)
+
+    status, payload = call("POST", "/merchant/orders/%s/accept" % order["orderId"], token=merchant_token)
+    check("接单成功 → 制作中", code_of(payload) == 0 and payload["data"]["status"] == "cooking", str(payload)[:200])
+    check("接单即视为收款（paidAt 写入）", bool(payload["data"].get("paidAt")))
+
+    status, payload = call("POST", "/merchant/orders/%s/complete" % order["orderId"], token=merchant_token)
+    check("完成出餐 → 已完成", code_of(payload) == 0 and payload["data"]["status"] == "completed")
+
+    status, payload = call("POST", "/merchant/orders/%s/complete" % order["orderId"], token=merchant_token)
+    check("终态不可重复推进（1006）", code_of(payload) == 1006, str(payload)[:120])
+
+    status, payload = call("GET", "/orders/" + order["orderId"], token=table_token)
+    check("顾客端看到最新状态", payload["data"]["status"] == "completed")
+
+    print("\n[6] 权限控制（FR-M15）")
+    status, payload = call("GET", "/merchant/stats/summary", token=staff_token)
+    check("店员访问统计被拒（4030）", code_of(payload) == 4030, str(payload)[:120])
+    status, payload = call("GET", "/merchant/stats/summary", token=merchant_token)
+    check("店长可看今日概览", code_of(payload) == 0 and payload["data"]["orderCount"] >= 1)
+    status, payload = call("PUT", "/merchant/store", {"name": "改名测试"}, token=staff_token)
+    check("店员改门店设置被拒（4030）", code_of(payload) == 4030)
+
+    print("\n[7] 菜品状态与顾客端联动（≤10s 生效）")
+    status, payload = call("GET", "/merchant/dishes", token=staff_token)
+    target = payload["data"]["list"][0]
+    call("PATCH", "/merchant/dishes/%s/status" % target["id"], {"status": "soldout"}, token=staff_token)
+    status, payload = call("GET", "/menu")
+    found = [d for c in payload["data"]["categories"] for d in c["dishes"] if d["id"] == target["id"]]
+    check("售罄后顾客端立即标记售罄", bool(found) and found[0]["status"] == "soldout")
+    call("PATCH", "/merchant/dishes/%s/status" % target["id"], {"status": "on"}, token=staff_token)
+
+    print("\n[8] 统计口径")
+    status, payload = call("GET", "/merchant/stats/dishes/top?range=today&limit=5", token=merchant_token)
+    check("菜品 TOP 有数据", code_of(payload) == 0 and len(payload["data"]["list"]) >= 1)
+    status, payload = call("GET", "/merchant/stats/revenue", token=merchant_token)
+    check("营收趋势可查", code_of(payload) == 0 and "series" in payload["data"])
+
+    print("\n[9] 桌台与二维码")
+    status, payload = call("GET", "/merchant/tables", token=merchant_token)
+    tables = payload["data"]["list"]
+    check("桌台列表", code_of(payload) == 0 and len(tables) >= 5)
+    table_id = tables[0]["id"]
+    check("下单后桌台置为就餐中", any(t["status"] == "dining" for t in tables), str([t["status"] for t in tables]))
+    status, payload = call("GET", "/merchant/tables/%s/qrcode" % table_id, token=merchant_token)
+    check("二维码接口返回 SVG", code_of(payload) == 0 and payload["data"]["svg"].startswith("<svg"))
+    check("二维码指向 /t/<code>", "/t/" + payload["data"]["tableCode"] in payload["data"]["url"])
+    status, png = call("GET", "/merchant/tables/%s/qrcode.png" % table_id, token=merchant_token, raw=True)
+    check("二维码 PNG 可下载", status == 200 and png[:8] == b"\x89PNG\r\n\x1a\n", str(status))
+    status, payload = call("POST", "/merchant/tables/%s/release" % table_id, token=merchant_token)
+    check("桌台释放回空闲", code_of(payload) == 0 and payload["data"]["status"] == "free")
+
+    print("\n[10] 事件轮询（新单提醒）")
+    status, payload = call("GET", "/merchant/orders/events?since=0", token=merchant_token)
+    check("首次轮询返回游标", code_of(payload) == 0 and payload["data"]["firstPoll"] is True)
+    cursor = payload["data"]["cursor"]
+    call("POST", "/orders", {"items": [{"dishId": normal[0]["id"], "quantity": 1}], "clientOrderNo": "smoke-2"}, table_token)
+    status, payload = call("GET", "/merchant/orders/events?since=%d" % cursor, token=merchant_token)
+    events = payload["data"]["events"] if code_of(payload) == 0 else []
+    check("轮询能拿到 order.created 事件", any(e["type"] == "order.created" for e in events), str(events)[:200])
+
+    print("\n[11] 呼叫服务与冷却")
+    status, payload = call("POST", "/service-calls", {"kind": "service"}, token=table_token)
+    check("呼叫服务成功", code_of(payload) == 0, str(payload)[:150])
+    status, payload = call("POST", "/service-calls", {"kind": "service"}, token=table_token)
+    check("1 分钟内重复呼叫被冷却（1007）", code_of(payload) == 1007, str(payload)[:120])
+    status, payload = call("GET", "/merchant/service-calls?status=pending", token=merchant_token)
+    check("商家可见呼叫列表", code_of(payload) == 0 and payload["data"]["total"] >= 1)
+
+    print("\n[12] 门店营业时间校验")
+    call("PUT", "/merchant/store", {"openTime": "00:00", "closeTime": "00:01"}, token=merchant_token)
+    status, payload = call("POST", "/orders", {"items": [{"dishId": normal[0]["id"], "quantity": 1}],
+                                               "clientOrderNo": "smoke-3"}, table_token)
+    check("非营业时段下单被拦截（1002）", code_of(payload) == 1002, str(payload)[:150])
+    call("PUT", "/merchant/store", {"openTime": "09:00", "closeTime": "23:00"}, token=merchant_token)
+
+    print("\n" + "=" * 60)
+    print("通过 %d 项，失败 %d 项" % (len(PASSED), len(FAILED)))
+    if FAILED:
+        for item in FAILED:
+            print("  ✗ " + item)
+        return 1
+    print("全部通过 ✅")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

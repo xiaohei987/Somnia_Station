@@ -28,3 +28,17 @@ build/
 .env
 .env.*
 *.key
+
+# ===== 后端运行期产物（backend/） =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+backend/data/
+!backend/data/.gitkeep
+backend/docs/screenshots/*.tmp
+.pytest_cache/
+
+# ===== 打包产物 =====
+backend/build/
+backend/release/*.exe.tmp
