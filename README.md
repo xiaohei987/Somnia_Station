@@ -27,14 +27,14 @@ Somnia_Station/
 │       ├── spec/
 │       │   ├── features/        # 功能文档（由 PRD 拆解而来）
 │       │   ├── api/             # 接口文档
-│       │   └── changes.md       # 变更文档
+│       │   └── changes/         # 变更文档
 │       └── adr/                 # 架构决策记录
 └── app/                         # 商家端（Flutter App，暂无代码）
     └── docs/
         ├── spec/
         │   ├── features/
         │   ├── api/
-        │   └── changes.md
+        │   └── changes/
         └── adr/
 ```
 
@@ -44,16 +44,16 @@ Somnia_Station/
 2. **spec**（各端 `docs/spec/`）：PRD 评审通过后拆解——
    - `features/`：功能文档，把 FR-xx 拆成可开发、可验收的功能条目；
    - `api/`：正式接口文档（草案阶段见 `docs/prd/prd-api-draft.md`）；
-   - `changes.md`：变更文档，**任何** PRD/spec/ADR 的修改都必须在此登记；
+   - `changes/`：变更文档，**任何** PRD/spec/ADR 的修改都必须在此登记；
 3. **ADR**（各端 `docs/adr/`）：记录技术决策「为什么这样选」，当前 `0001-技术栈选型` 状态为 **Proposed 待讨论**。
 
-流程约定：PRD 定稿 → 拆解 spec（features + api）→ ADR 评审通过 → 搭建工程开发。开发期间的需求/设计变更：先改 PRD 或 spec，再登记到对应端的 `changes.md`。
+流程约定：PRD 定稿 → 拆解 spec（features + api）→ ADR 评审通过 → 搭建工程开发。开发期间的需求/设计变更：先改 PRD 或 spec，再登记到对应端的 `changes/`。
 
 ## 协作约定
 
 - 主分支 `main`；功能分支 `feature/<端>-<简述>`；文档分支 `docs/<简述>`；
 - 提交信息前缀：`docs:` / `feat(web):` / `feat(app):` / `fix:` / `chore:`；
-- 修改 PRD 或 spec 的合并请求必须同步更新对应端 `changes.md`；
+- 修改 PRD 或 spec 的合并请求必须同步更新对应端 `changes/`；
 - 文档语言：中文。
 
 ## 当前进展
