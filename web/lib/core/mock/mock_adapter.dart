@@ -292,9 +292,9 @@ class MockAdapter implements HttpClientAdapter {
   }
 
   /// 菜单种子数据（menu.md 结构）：烧烤菜单 52 品（2026-11 用户提供价目表），
-  /// 按牛羊猪肉串 / 鸡鸭串 / 海鲜鱼串 / 蔬菜菌菇 / 主食小吃 5 分类组织。
-  /// 图片来自公开美食站（下厨房 / 美食天下 / 摄图网等）搜索直链，仅供本地 mock
-  /// 演示；含辣度规格（F-W014 演示）与售罄演示（干鱿鱼）。
+  /// 按牛羊猪肉串 / 鸡鸭串 / 海鲜鱼串 / 蔬菜菌菇 / 主食小吃 5 分类组织；
+  /// 全部在售菜品带辣度规格（F-W014），干鱿鱼售罄演示（F-W003）。
+  /// 图片来自公开美食站（下厨房 / 美食天下 / 摄图网等），仅供本地 mock 演示。
   List<Map<String, dynamic>> _menu() => [
         {
           'id': 'c01', 'name': '牛羊猪肉串', 'sort': 1,
@@ -376,6 +376,8 @@ class MockAdapter implements HttpClientAdapter {
       ];
 
   /// 菜品构造（menu.md 字段口径：price 为整数分）。
+  /// 默认带辣度规格（烧烤串串通用：不辣 / 微辣 / 中辣，零差价）；
+  /// 加购前必须完成必选规格（F-W014）。
   Map<String, dynamic> _dish(
     String id,
     String name,
@@ -384,7 +386,7 @@ class MockAdapter implements HttpClientAdapter {
     String description = '',
     int sales = 100,
     String status = 'on',
-    bool spicy = false,
+    bool spicy = true,
   }) =>
       {
         'id': id,
