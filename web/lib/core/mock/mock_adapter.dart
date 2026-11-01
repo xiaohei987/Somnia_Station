@@ -34,8 +34,8 @@ class MockAdapter implements HttpClientAdapter {
   final Map<String, _MockOrder> _orders = {};
 
   static Map<String, dynamic> _store({required bool open}) => {
-        'name': 'XX 饭店',
-        'announcement': '今日推荐：水煮鱼；本店支持线下收款',
+        'name': 'XX 烧烤',
+        'announcement': '今日推荐：香菜牛肉 / 掌中宝 / 烤韭菜；本店支持线下收款',
         'open': open,
       };
 
@@ -291,88 +291,131 @@ class MockAdapter implements HttpClientAdapter {
     return names;
   }
 
-  /// 菜单种子数据（menu.md 结构）。含：多规格（不可售组合缺省）、售罄、
-  /// 无图 / 无描述菜品，覆盖 F-W002/003/005/006/014 的验收分支。
+  /// 菜单种子数据（menu.md 结构）：烧烤菜单 52 品（2026-11 用户提供价目表），
+  /// 按牛羊猪肉串 / 鸡鸭串 / 海鲜鱼串 / 蔬菜菌菇 / 主食小吃 5 分类组织。
+  /// 图片来自公开美食站（下厨房 / 美食天下 / 摄图网等）搜索直链，仅供本地 mock
+  /// 演示；含辣度规格（F-W014 演示）与售罄演示（干鱿鱼）。
   List<Map<String, dynamic>> _menu() => [
         {
-          'id': 'c01', 'name': '热菜', 'sort': 1,
+          'id': 'c01', 'name': '牛羊猪肉串', 'sort': 1,
           'dishes': [
-            {
-              'id': 'd1001', 'name': '水煮鱼', 'price': 5800,
-              'image': '', 'description': '鲜活草鱼，麻辣鲜香', 'monthlySales': 321,
-              'status': 'on',
-              'specs': [
-                {
-                  'groupId': 'sg01', 'name': '辣度', 'required': true,
-                  'options': [
-                    {'id': 'op01', 'name': '不辣', 'priceDelta': 0},
-                    {'id': 'op02', 'name': '中辣', 'priceDelta': 0},
-                  ],
-                },
-                {
-                  'groupId': 'sg02', 'name': '份量', 'required': true,
-                  'options': [
-                    {'id': 'op03', 'name': '小份', 'priceDelta': 0},
-                    {'id': 'op04', 'name': '大份', 'priceDelta': 500},
-                  ],
-                },
-              ],
-              'skus': [
-                {'skuId': 'd1001-bland-small', 'optionIds': ['op01', 'op03'], 'price': 5800},
-                {'skuId': 'd1001-mid-small', 'optionIds': ['op02', 'op03'], 'price': 5800},
-                {'skuId': 'd1001-mid-large', 'optionIds': ['op02', 'op04'], 'price': 6300},
-              ],
-            },
-            {
-              'id': 'd1002', 'name': '宫保鸡丁', 'price': 3800,
-              'image': '', 'description': '', 'monthlySales': 210, 'status': 'on',
-            },
-            {
-              'id': 'd1010', 'name': '麻婆豆腐', 'price': 2800,
-              'image': '', 'description': '经典川味', 'monthlySales': 158, 'status': 'on',
-            },
+            _dish('d3001', '香菜牛肉', 500, MockMenuImg.beef1, description: '牛肉卷香菜，招牌', sales: 512),
+            _dish('d3002', '紫苏牛肉', 500, MockMenuImg.beef3, description: '紫苏叶卷牛肉', sales: 187),
+            _dish('d3003', '泡椒牛肉', 500, MockMenuImg.beef4, description: '泡椒夹心', sales: 165),
+            _dish('d3004', '肥牛', 400, MockMenuImg.beef5, sales: 243),
+            _dish('d3005', '瘦牛', 300, MockMenuImg.beef6, sales: 198),
+            _dish('d3006', '牛肋条', 500, MockMenuImg.beef7, description: '带筋肋条', sales: 156),
+            _dish('d3007', '牛百叶', 500, MockMenuImg.beef9, sales: 88),
+            _dish('d3008', '胸口油', 500, MockMenuImg.pork4, description: '脆弹耐嚼', sales: 97),
+            _dish('d3009', '猪鞭', 400, MockMenuImg.pork1, sales: 76),
+            _dish('d3010', '猪眼', 1000, MockMenuImg.beef8, description: '重口味首选', sales: 54),
+            _dish('d3011', '隔山肉', 400, MockMenuImg.pork2, sales: 61),
+            _dish('d3012', '五花', 400, MockMenuImg.pork3, description: '肥瘦相间', sales: 389, spicy: true),
+            _dish('d3013', '小肠', 400, MockMenuImg.pork5, sales: 132),
+            _dish('d3014', '猪雪花', 500, MockMenuImg.pork6, description: '雪花纹理', sales: 84),
+            _dish('d3015', '脆肚', 400, MockMenuImg.beef10, sales: 59),
+            _dish('d3016', '排骨肉', 600, MockMenuImg.beef2, sales: 143),
+            _dish('d3017', '羊肉', 300, MockMenuImg.lambA, description: '炭火现烤', sales: 335),
           ],
         },
         {
-          'id': 'c02', 'name': '凉菜', 'sort': 2,
+          'id': 'c02', 'name': '鸡鸭串', 'sort': 2,
           'dishes': [
-            {
-              'id': 'd1004', 'name': '拍黄瓜', 'price': 1200,
-              'image': '', 'description': '', 'monthlySales': 96, 'status': 'on',
-            },
-            {
-              'id': 'd1005', 'name': '口水鸡', 'price': 2600,
-              'image': '', 'description': '红油香辣', 'monthlySales': 87, 'status': 'on',
-            },
+            _dish('d3018', '鸡爪', 400, MockMenuImg.chickenFeet1, sales: 176),
+            _dish('d3019', '鸡尖', 300, MockMenuImg.chickenFeet2, sales: 154),
+            _dish('d3020', '鸡脚筋', 400, MockMenuImg.cartilage1, description: '脆骨', sales: 118),
+            _dish('d3021', '大翅', 900, MockMenuImg.chickenFeet3, description: '整只', sales: 201),
+            _dish('d3022', '中翅', 1000, MockMenuImg.cartilage3, description: '整只', sales: 233),
+            _dish('d3023', '掌中宝', 400, MockMenuImg.cartilage2, sales: 287),
+            _dish('d3024', '鸭肾', 400, MockMenuImg.lambB, description: '弹牙', sales: 92),
           ],
         },
         {
-          'id': 'c03', 'name': '主食', 'sort': 3,
+          'id': 'c03', 'name': '海鲜鱼串', 'sort': 3,
           'dishes': [
-            {
-              'id': 'd1006', 'name': '米饭', 'price': 200,
-              'image': '', 'description': '', 'monthlySales': 520, 'status': 'on',
-            },
-            {
-              'id': 'd1007', 'name': '担担面', 'price': 1800,
-              'image': '', 'description': '', 'monthlySales': 143, 'status': 'on',
-            },
+            _dish('d3025', '鱼腩', 400, MockMenuImg.fish1, sales: 85),
+            _dish('d3026', '鱼尾', 600, MockMenuImg.fish2, sales: 71),
+            _dish('d3027', '鱿鱼片', 400, MockMenuImg.squid1, sales: 169),
+            _dish('d3028', '鱿鱼须', 500, MockMenuImg.squid2, sales: 192),
+            _dish('d3029', '虾', 500, MockMenuImg.squid4, sales: 224),
+            _dish('d3030', '鸡皮虾', 500, MockMenuImg.octopus2, sales: 103),
+            _dish('d3031', '秋刀鱼', 1000, MockMenuImg.fish3, description: '整条烤制', sales: 128),
+            _dish('d3032', '干鱿鱼', 1500, MockMenuImg.squid3, description: '整条烤制', sales: 96, status: 'soldout'),
+            _dish('d3033', '章鱼饼', 500, MockMenuImg.octopus1, sales: 87),
+            _dish('d3034', '鱼翅', 500, MockMenuImg.fish4, sales: 66),
+            _dish('d3035', '多味鱼', 400, MockMenuImg.fish1, sales: 74),
           ],
         },
         {
-          'id': 'c04', 'name': '酒水饮品', 'sort': 4,
+          'id': 'c04', 'name': '蔬菜菌菇', 'sort': 4,
           'dishes': [
-            {
-              'id': 'd1008', 'name': '酸梅汤', 'price': 800,
-              'image': '', 'description': '现熬酸梅汤', 'monthlySales': 402,
-              'status': 'soldout',
-            },
-            {
-              'id': 'd1009', 'name': '鲜榨橙汁', 'price': 1500,
-              'image': '', 'description': '', 'monthlySales': 65, 'status': 'on',
-            },
+            _dish('d3036', '玉米', 400, MockMenuImg.corn1, description: '一扎', sales: 341, spicy: true),
+            _dish('d3037', '豆皮', 200, MockMenuImg.corn2, sales: 276),
+            _dish('d3038', '韭菜', 200, MockMenuImg.chive1, description: '经典素串', sales: 465, spicy: true),
+            _dish('d3039', '韭黄', 300, MockMenuImg.chive2, sales: 112),
+            _dish('d3040', '韭花', 300, MockMenuImg.chive3, sales: 98),
+            _dish('d3041', '娃娃菜', 200, MockMenuImg.corn3, sales: 187),
+            _dish('d3042', '西葫芦', 200, MockMenuImg.chive4, sales: 89),
+            _dish('d3043', '辣椒', 300, MockMenuImg.chive2, sales: 76),
+            _dish('d3044', '香菇', 300, MockMenuImg.corn2, sales: 134),
+            _dish('d3045', '金针菇', 200, MockMenuImg.chive4, sales: 258),
+            _dish('d3046', '油麦菜', 200, MockMenuImg.corn3, sales: 67),
+            _dish('d3047', '茄子', 1000, MockMenuImg.eggplant1, description: '整只烤制，蒜蓉', sales: 312, spicy: true),
+            _dish('d3048', '芋头', 300, MockMenuImg.corn1, sales: 58),
           ],
         },
+        {
+          'id': 'c05', 'name': '主食小吃', 'sort': 5,
+          'dishes': [
+            _dish('d3049', '年糕', 200, MockMenuImg.octopus3, description: '软糯焦香', sales: 219),
+            _dish('d3050', '面筋', 200, MockMenuImg.lambD, sales: 296),
+            _dish('d3051', '火腿肠', 300, MockMenuImg.lambE, description: '整根烤制', sales: 175),
+            _dish('d3052', '热狗', 200, MockMenuImg.lambC, sales: 143),
+          ],
+        },
+      ];
+
+  /// 菜品构造（menu.md 字段口径：price 为整数分）。
+  Map<String, dynamic> _dish(
+    String id,
+    String name,
+    int price,
+    String image, {
+    String description = '',
+    int sales = 100,
+    String status = 'on',
+    bool spicy = false,
+  }) =>
+      {
+        'id': id,
+        'name': name,
+        'price': price,
+        'image': image,
+        'description': description,
+        'monthlySales': sales,
+        'status': status,
+        if (spicy) 'specs': _spicySpecs(),
+        if (spicy) 'skus': _spicySkus(id, price),
+      };
+
+  /// 辣度规格组（F-W014 演示：必选、零差价）。
+  List<Map<String, dynamic>> _spicySpecs() => [
+        {
+          'groupId': 'sg-spicy',
+          'name': '辣度',
+          'required': true,
+          'options': [
+            {'id': 'op-bland', 'name': '不辣', 'priceDelta': 0},
+            {'id': 'op-mid', 'name': '微辣', 'priceDelta': 0},
+            {'id': 'op-hot', 'name': '中辣', 'priceDelta': 0},
+          ],
+        },
+      ];
+
+  List<Map<String, dynamic>> _spicySkus(String dishId, int price) => [
+        {'skuId': '$dishId-bland', 'optionIds': ['op-bland'], 'price': price},
+        {'skuId': '$dishId-mid', 'optionIds': ['op-mid'], 'price': price},
+        {'skuId': '$dishId-hot', 'optionIds': ['op-hot'], 'price': price},
       ];
 
   Map<String, Map<String, dynamic>> _dishIndex() {
@@ -413,4 +456,82 @@ class _MockOrder {
   final DateTime createdAt;
   final bool reject;
   final String? pickupNo;
+}
+
+/// 菜品图片池（mock 演示用）。
+///
+/// - `本地路径`（web/images/menu/）：原 chuimg / 699pic 图床有 Referer 防盗链，
+///   浏览器直链被拒，已下载到工程内随 dev server 提供；
+/// - `https 直链`：nximg / zhimg / sinaimg 无防盗链，浏览器可直接加载；
+/// - 任何图片加载失败时 UI 自动回退占位图（见 DishCard）。
+class MockMenuImg {
+  MockMenuImg._();
+
+  // 牛肉串（下厨房 / 美食天下）
+  static const beef1 = '/images/menu/beef1.jpg';
+  static const beef2 = 'https://pic.nximg.cn/file/20200513/6789926_151331149086_2.jpg';
+  static const beef3 = '/images/menu/beef3.jpg';
+  static const beef4 = 'https://pic.nximg.cn/file/20220330/28488279_133220551106_2.jpg';
+  static const beef5 = '/images/menu/beef5.jpg';
+  static const beef6 = '/images/menu/beef6.jpg';
+  static const beef7 = '/images/menu/beef7.jpg';
+  static const beef8 = '/images/menu/beef8.jpg';
+  static const beef9 = 'https://pic.nximg.cn/file/20241230/10999350_175513104100_2.jpg';
+  static const beef10 = 'https://pic.nximg.cn/file/20240408/35275447_101807749102_2.jpg';
+
+  // 羊肉串
+  static const lambA = '/images/menu/lambA.jpg';
+  static const lambB = 'https://pic.nximg.cn/file/20230529/11283626_205141182100_2.jpg';
+  static const lambC = 'https://pic.nximg.cn/file/20230529/11283626_220149014100_2.jpg';
+  static const lambD = 'https://pic.nximg.cn/file/20230529/11283626_205005180106_2.jpg';
+  static const lambE = '/images/menu/lambE.jpg';
+
+  // 五花肉串
+  static const pork1 = 'https://n.sinaimg.cn/sinakd10112/234/w640h394/20220301/0707-baf822f769a7ec07673689d88e33d314.jpg';
+  static const pork2 = 'https://pic.nximg.cn/file/20241231/10999350_085525098101_2.jpg';
+  static const pork3 = 'https://pic.nximg.cn/file/20240615/30741036_183213194126_2.jpg';
+  static const pork4 = 'https://pic.nximg.cn/file/20240615/30741036_183112191124_2.jpg';
+  static const pork5 = '/images/menu/pork5.jpg';
+  static const pork6 = '/images/menu/pork6.jpg';
+
+  // 鸡爪 / 鸡翅
+  static const chickenFeet1 = 'https://pic.nximg.cn/file/20241115/32620414_170041513101_2.jpg';
+  static const chickenFeet2 = 'https://pic.nximg.cn/file/20250707/34902286_143157148101_2.jpg';
+  static const chickenFeet3 = '/images/menu/chickenFeet3.jpg';
+
+  // 掌中宝 / 脆骨
+  static const cartilage1 = 'https://pic.nximg.cn/file/20240309/35197280_151411922100_2.jpg';
+  static const cartilage2 = 'https://pic.nximg.cn/file/20220826/3018779_153516328101_2.jpg';
+  static const cartilage3 = '/images/menu/cartilage3.jpg';
+
+  // 烤鱼
+  static const fish1 = 'https://pic.nximg.cn/file/20230306/28054332_221304894125_2.jpg';
+  static const fish2 = 'https://pic.nximg.cn/file/20221108/23400559_141916918123_2.jpg';
+  static const fish3 = 'https://pic.nximg.cn/file/20230217/3885964_184746135120_2.jpg';
+  static const fish4 = 'https://pic.nximg.cn/file/20230306/28054332_221305894126_2.jpg';
+
+  // 鱿鱼 / 海鲜
+  static const squid1 = '/images/menu/squid1.png';
+  static const squid2 = '/images/menu/squid2.jpg';
+  static const squid3 = '/images/menu/squid3.jpg';
+  static const squid4 = 'https://pic.nximg.cn/file/20250607/35195795_153445058101_2.jpg';
+
+  // 章鱼
+  static const octopus1 = '/images/menu/octopus1.jpg';
+  static const octopus2 = '/images/menu/octopus2.jpg';
+  static const octopus3 = '/images/menu/octopus3.jpg';
+
+  // 韭菜等蔬菜串
+  static const chive1 = 'https://pic1.zhimg.com/v2-085438f38d0c5fa486828cf29abf56fc_r.jpg';
+  static const chive2 = 'https://pic3.zhimg.com/v2-79ccefea3798c869b25ccc11ac48a20a_r.jpg';
+  static const chive3 = 'https://pic2.zhimg.com/v2-d0ac1e8996c565ac77f2aef9ea14573d_r.jpg';
+  static const chive4 = '/images/menu/chive4.jpg';
+
+  // 茄子
+  static const eggplant1 = '/images/menu/eggplant1.jpg';
+
+  // 玉米 / 烤蔬菜
+  static const corn1 = '/images/menu/corn1.jpg';
+  static const corn2 = 'https://pic.nximg.cn/file/20230525/11283626_092257959106_2.jpg';
+  static const corn3 = '/images/menu/corn3.jpg';
 }
