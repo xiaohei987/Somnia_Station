@@ -40,6 +40,7 @@ class MockAdapter implements HttpClientAdapter {
   int _pickupSeq = 17;
   int _callSeq = 0;
   final Map<String, int> _lastCallAt = {};
+  final Map<String, int> _lastCheckoutAt = {};
   final Map<String, _MockOrder> _orders = {};
 
   Map<String, dynamic> _storeOf(String code) => {
@@ -276,19 +277,29 @@ class MockAdapter implements HttpClientAdapter {
           },
       ];
 
-  // ---------- 呼叫服务（F-W013） ----------
+  // ---------- 呼叫服务（F-W013；type=checkout 为结账呼叫，2026-11-02） ----------
 
   Map<String, dynamic> _callService(RequestOptions options) {
     final tableCode = _tableCodeOf(_requireToken(options));
+    final body = _decode(options);
+    final type = (body['type'] as String?) ?? 'call'; // call 普通呼叫 / checkout 结账
+    final isCheckout = type == 'checkout';
     final now = DateTime.now().millisecondsSinceEpoch;
-    final last = _lastCallAt[tableCode];
+    // 结账与普通呼叫分别冷却，互不挤占（呼叫服务员 ≠ 呼叫结账）。
+    final last = isCheckout ? _lastCheckoutAt[tableCode] : _lastCallAt[tableCode];
     if (last != null && now - last < 60 * 1000) {
-      throw _MockError(1006, '呼叫太频繁，请稍后再试');
+      throw _MockError(
+          1006, isCheckout ? '结账通知已发送，请稍候' : '呼叫太频繁，请稍后再试');
     }
-    _lastCallAt[tableCode] = now;
+    if (isCheckout) {
+      _lastCheckoutAt[tableCode] = now;
+    } else {
+      _lastCallAt[tableCode] = now;
+    }
     _callSeq++;
     return {
       'callId': 'sc20261101${_callSeq.toString().padLeft(3, '0')}',
+      'type': type,
       'table': _tableRow(tableCode),
       'cooldownSeconds': 60,
       'createdAt': DateTime.now().toUtc().toIso8601String(),

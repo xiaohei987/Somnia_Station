@@ -10,6 +10,7 @@ import '../../core/widgets/async_view.dart';
 import '../../core/widgets/toast.dart';
 import '../../features/order/order_list_controller.dart';
 import '../../features/order/order_models.dart';
+import '../../features/service_call/checkout.dart';
 import '../../features/service_call/service_call.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
@@ -497,32 +498,85 @@ class OrdersTab extends ConsumerWidget {
             },
           ),
         ),
-        // 底部合计栏：每单金额之和（有订单时显示）。
+        // 底部合计栏：每单金额之和 + 结账按钮（呼叫商家结账，2026-11-02）。
         if (orders.isNotEmpty)
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 8, 12, 10),
             decoration: BoxDecoration(
               color: Colors.grey.shade50,
               border: Border(top: BorderSide(color: Colors.grey.shade200)),
             ),
             child: Row(
               children: [
-                Text('共 ${orders.length} 单',
-                    style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
-                const Spacer(),
-                const Text('合计 ',
-                    style: TextStyle(fontSize: 13, color: Colors.grey)),
-                Text(
-                  formatFen(totalFen),
-                  style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.deepOrange),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('共 ${orders.length} 单',
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.grey.shade600)),
+                    Row(
+                      children: [
+                        const Text('合计 ',
+                            style:
+                                TextStyle(fontSize: 13, color: Colors.grey)),
+                        Text(
+                          formatFen(totalFen),
+                          style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.deepOrange),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
+                const Spacer(),
+                _CheckoutButton(tableCode: code),
               ],
             ),
           ),
       ],
+    );
+  }
+}
+
+/// 结账按钮（订单页合计栏，2026-11-02）：点击经呼叫服务接口（type=checkout）
+/// 呼叫商家前来结账；成功后本会话内标记「已通知结账」并禁用。
+class _CheckoutButton extends ConsumerWidget {
+  const _CheckoutButton({required this.tableCode});
+
+  final String tableCode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final checkout = ref.watch(checkoutProvider(tableCode));
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: checkout.notified ? Colors.green : Colors.deepOrange,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      ),
+      onPressed: checkout.idle
+          ? () async {
+              try {
+                await ref.read(checkoutProvider(tableCode).notifier).request();
+                if (context.mounted) showToast(context, '已通知商家结账，请稍候');
+              } catch (e) {
+                if (context.mounted) showToast(context, describeError(e));
+              }
+            }
+          : null,
+      icon: checkout.notifying
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          : Icon(checkout.notified ? Icons.check_circle : Icons.point_of_sale,
+              size: 16),
+      label: Text(
+        checkout.notifying ? '通知中…' : (checkout.notified ? '已通知结账' : '结账'),
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+      ),
     );
   }
 }
