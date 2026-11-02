@@ -411,6 +411,9 @@ class OrdersTab extends ConsumerWidget {
       return const _NoTablePrompt(hint: '扫码绑定桌台后，可在这里查看本桌订单');
     }
     final listAsync = ref.watch(orderListProvider(code));
+    final orders = listAsync.value ?? const <Order>[];
+    // 合计栏：本桌全部订单金额总和（每单金额 → 总额）。
+    final totalFen = orders.fold(0, (sum, o) => sum + o.totalFen);
     return Column(
       children: [
         Padding(
@@ -494,6 +497,31 @@ class OrdersTab extends ConsumerWidget {
             },
           ),
         ),
+        // 底部合计栏：每单金额之和（有订单时显示）。
+        if (orders.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              border: Border(top: BorderSide(color: Colors.grey.shade200)),
+            ),
+            child: Row(
+              children: [
+                Text('共 ${orders.length} 单',
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                const Spacer(),
+                const Text('合计 ',
+                    style: TextStyle(fontSize: 13, color: Colors.grey)),
+                Text(
+                  formatFen(totalFen),
+                  style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.deepOrange),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

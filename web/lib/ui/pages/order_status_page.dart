@@ -137,14 +137,14 @@ class _StatusContent extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         _ItemsCard(order: order),
-        if (order.status.isTerminal) ...[
-          const SizedBox(height: 16),
-          FilledButton.tonal(
-            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-            onPressed: () => context.go('/t/$tableCode'),
-            child: const Text('再点一些'),
-          ),
-        ],
+        // 再点一些（F-W010）：任意状态可见（未取消/已取消均可加菜重点），
+        // 点击回点餐页（主壳主页 Tab）开新单。
+        const SizedBox(height: 16),
+        FilledButton.tonal(
+          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+          onPressed: () => context.go('/t/$tableCode'),
+          child: const Text('再点一些'),
+        ),
       ],
     );
   }
