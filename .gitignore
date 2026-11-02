@@ -13,6 +13,7 @@ desktop.ini
 # ===== 本地工具会话状态 =====
 .mimosa/
 .zcode/
+AGENTS.md
 
 # ===== Flutter / Dart（创建工程后生效，先行预留） =====
 .dart_tool/

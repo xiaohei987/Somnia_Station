@@ -2,17 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money.dart';
+import '../../core/theme/tokens.dart';
 import '../../core/widgets/toast.dart';
 import '../../features/cart/cart_controller.dart';
+import 'empty_state.dart';
 import 'qty_stepper.dart';
 
 /// 购物车面板（F-W006）：逐项增减 / 移除 / 一键清空（二次确认）。
+/// 圆角与拖拽把手由 appTheme.bottomSheetTheme 统一提供。
 Future<void> showCartPanel(BuildContext context, String tableCode) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
     builder: (_) => CartPanel(tableCode: tableCode),
   );
 }
@@ -33,11 +34,19 @@ class CartPanel extends ConsumerWidget {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg, AppSpacing.xs, AppSpacing.sm, AppSpacing.sm),
               child: Row(
                 children: [
                   const Text('已选菜品',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary)),
+                  const SizedBox(width: 8),
+                  Text('共 ${cart.totalCount} 份',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textTertiary)),
                   const Spacer(),
                   TextButton.icon(
                     onPressed: cart.isEmpty
@@ -63,11 +72,15 @@ class CartPanel extends ConsumerWidget {
                             if (confirmed == true) {
                               controller.clear();
                               if (!context.mounted) return;
-                              showToast(context, '购物车已清空');
+                              showToast(context, '购物车已清空',
+                                  type: ToastType.success);
                             }
                           },
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    label: const Text('清空'),
+                    icon: const Icon(Icons.delete_outline,
+                        size: 18, color: AppColors.textTertiary),
+                    label: const Text('清空',
+                        style: TextStyle(
+                            color: AppColors.textSecondary, fontSize: 13)),
                   ),
                 ],
               ),
@@ -75,14 +88,19 @@ class CartPanel extends ConsumerWidget {
             const Divider(height: 1),
             Expanded(
               child: cart.isEmpty
-                  ? const Center(child: Text('购物车是空的', style: TextStyle(color: Colors.grey)))
+                  ? const EmptyState(
+                      icon: Icons.shopping_cart_outlined,
+                      title: '购物车是空的',
+                      subtitle: '去菜单挑几样喜欢的菜品吧',
+                    )
                   : ListView.builder(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                       itemCount: cart.lines.length,
                       itemBuilder: (_, i) {
                         final line = cart.lines[i];
                         return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.lg, vertical: 6),
                           child: Row(
                             children: [
                               Expanded(
@@ -92,7 +110,9 @@ class CartPanel extends ConsumerWidget {
                                     Text(line.displayName,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 14)),
+                                        style: const TextStyle(
+                                            fontSize: 14,
+                                            color: AppColors.textPrimary)),
                                     const SizedBox(height: 2),
                                     Text(
                                       line.soldOut
@@ -100,7 +120,9 @@ class CartPanel extends ConsumerWidget {
                                           : formatFen(line.unitPrice),
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: line.soldOut ? Colors.red : Colors.grey.shade600,
+                                        color: line.soldOut
+                                            ? AppColors.danger
+                                            : AppColors.textTertiary,
                                       ),
                                     ),
                                   ],
@@ -119,19 +141,23 @@ class CartPanel extends ConsumerWidget {
                     ),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                border: Border(top: BorderSide(color: Colors.grey.shade200)),
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg, 10, AppSpacing.lg, 10),
+              decoration: const BoxDecoration(
+                color: AppColors.card,
+                border: Border(top: BorderSide(color: AppColors.divider)),
               ),
               child: Row(
                 children: [
-                  Text('合计 ',
-                      style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                  const Text('合计 ',
+                      style: TextStyle(
+                          fontSize: 13, color: AppColors.textSecondary)),
                   Text(
                     formatFen(cart.totalFen),
                     style: const TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.bold, color: Colors.deepOrange),
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.brand),
                   ),
                   const Spacer(),
                   FilledButton(

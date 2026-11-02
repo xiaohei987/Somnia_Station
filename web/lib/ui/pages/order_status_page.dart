@@ -4,12 +4,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/money.dart';
+import '../../core/theme/tokens.dart';
 import '../../core/widgets/async_view.dart';
 import '../../features/order/order_models.dart';
 import '../../features/order/order_poller.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
+import '../widgets/app_card.dart';
 import '../widgets/call_service_button.dart';
+import '../widgets/order_status_visual.dart';
 
 /// 订单状态页（F-W009 轮询刷新 + F-W011 支付指引 + F-W015 取餐号）。
 class OrderStatusPage extends ConsumerStatefulWidget {
@@ -113,33 +116,34 @@ class _StatusContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       children: [
         _StatusCard(order: order),
         // 打包自取单：醒目取餐号（F-W015）。
         if (order.isTakeaway && order.pickupNo != null) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           _PickupCard(pickupNo: order.pickupNo!),
         ],
         // 支付指引：仅待接单展示（F-W011，MVP 线下收款）。
         if (order.status == OrderStatus.pendingAccept) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           _PaymentGuideCard(totalFen: order.totalFen),
         ],
         if (manualMode) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           _ManualRefreshCard(onRefresh: onManualRefresh),
         ] else if (degraded) ...[
-          const SizedBox(height: 12),
-          Text('网络波动，正在自动重试…',
+          const SizedBox(height: AppSpacing.md),
+          const Text('网络波动，正在自动重试…',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+              style: TextStyle(
+                  fontSize: 12, color: AppColors.textTertiary)),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         _ItemsCard(order: order),
         // 再点一些（F-W010）：任意状态可见（未取消/已取消均可加菜重点），
         // 点击回点餐页（主壳主页 Tab）开新单。
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.xl),
         FilledButton.tonal(
           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
           onPressed: () => context.go('/t/$tableCode'),
@@ -150,6 +154,7 @@ class _StatusContent extends StatelessWidget {
   }
 }
 
+/// 状态卡：图标 + 状态文案 + 进度时间线（美化新增，此前只有一个 40px 图标）。
 class _StatusCard extends StatelessWidget {
   const _StatusCard({required this.order});
 
@@ -157,58 +162,62 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color) = switch (order.status) {
-      OrderStatus.pendingAccept => (Icons.hourglass_top, Colors.orange),
-      OrderStatus.pendingPay => (Icons.payments, Colors.orange),
-      OrderStatus.cooking => (Icons.local_fire_department, Colors.deepOrange),
-      OrderStatus.completed => (Icons.check_circle, Colors.green),
-      OrderStatus.cancelled => (Icons.cancel, Colors.red),
-    };
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: const [BoxShadow(color: Color(0x11000000), blurRadius: 6)],
-      ),
+    final visual = statusVisual(order.status);
+    return AppCard(
       child: Column(
         children: [
           Row(
             children: [
-              Icon(icon, color: color, size: 40),
-              const SizedBox(width: 12),
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: visual.softBg,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(visual.icon, color: visual.color, size: 28),
+              ),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(order.status.displayText,
-                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                        style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary)),
                     if (!order.isTakeaway && order.tableName != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: Text('${order.tableName}',
-                            style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+                            style: const TextStyle(
+                                fontSize: 13, color: AppColors.textTertiary)),
                       ),
                   ],
                 ),
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.xl),
+          // 进度时间线：取消单走红色终止样式（文案口径不变，F-W009）。
+          OrderStatusTimeline(status: order.status),
           // 拒单原因：cancelled 且接口返回原因时必须展示；空则通用文案（F-W009）。
           if (order.status == OrderStatus.cancelled) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.lg),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: Colors.red.shade50,
-                borderRadius: BorderRadius.circular(8),
+                color: AppColors.dangerSoft,
+                borderRadius: BorderRadius.circular(AppRadius.md),
               ),
               child: Text(
                 order.rejectReason?.isNotEmpty == true
                     ? '拒单原因：${order.rejectReason}'
                     : '商家已取消订单',
-                style: TextStyle(fontSize: 13, color: Colors.red.shade700),
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.danger, height: 1.4),
               ),
             ),
           ],
@@ -227,23 +236,36 @@ class _PaymentGuideCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.orange.shade50,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.brandSoft,
+        borderRadius: BorderRadius.circular(AppRadius.md),
       ),
       child: Row(
         children: [
-          const Icon(Icons.payments, color: Colors.deepOrange),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: const BoxDecoration(
+              color: AppColors.card,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.payments, color: AppColors.brand, size: 20),
+          ),
           const SizedBox(width: 10),
           const Expanded(
             child: Text('请向店员支付 / 到收银台支付',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.brandOnSoft)),
           ),
           Text(
             formatFen(totalFen),
             style: const TextStyle(
-                fontSize: 16, fontWeight: FontWeight.bold, color: Colors.deepOrange),
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.brand),
           ),
         ],
       ),
@@ -251,7 +273,7 @@ class _PaymentGuideCard extends StatelessWidget {
   }
 }
 
-/// 取餐号卡（F-W015）：醒目展示 + 取餐指引。
+/// 取餐号卡（F-W015）：票据风醒目展示 + 取餐指引。
 class _PickupCard extends StatelessWidget {
   const _PickupCard({required this.pickupNo});
 
@@ -260,26 +282,31 @@ class _PickupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: Colors.blue.shade50,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.infoSoft,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.info.withValues(alpha: 0.25)),
       ),
       child: Column(
         children: [
-          const Text('取餐号', style: TextStyle(fontSize: 13, color: Colors.grey)),
-          const SizedBox(height: 4),
+          const Text('取餐号',
+              style: TextStyle(fontSize: 13, color: AppColors.info)),
+          const SizedBox(height: AppSpacing.xs),
           Text(
             pickupNo,
-            style: TextStyle(
-              fontSize: 40,
+            style: const TextStyle(
+              fontSize: 44,
               fontWeight: FontWeight.bold,
-              color: Colors.blue.shade700,
+              color: AppColors.info,
               letterSpacing: 2,
+              height: 1.2,
             ),
           ),
-          const SizedBox(height: 4),
-          const Text('请到取餐口取餐', style: TextStyle(fontSize: 14)),
+          const SizedBox(height: AppSpacing.xs),
+          const Text('请到取餐口取餐',
+              style: TextStyle(
+                  fontSize: 14, color: AppColors.textSecondary)),
         ],
       ),
     );
@@ -295,18 +322,21 @@ class _ManualRefreshCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.fieldFill,
+        borderRadius: BorderRadius.circular(AppRadius.md),
       ),
       child: Row(
         children: [
-          const Icon(Icons.cloud_off, size: 20, color: Colors.grey),
-          const SizedBox(width: 8),
-          const Expanded(child: Text('网络异常，自动刷新已暂停', style: TextStyle(fontSize: 13))),
+          const Icon(Icons.cloud_off, size: 20, color: AppColors.textTertiary),
+          const SizedBox(width: AppSpacing.sm),
+          const Expanded(
+            child: Text('网络异常，自动刷新已暂停',
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+          ),
           TextButton(
-            onPressed: onRefresh,
+            onPressed: () => onRefresh(),
             child: const Text('手动刷新'),
           ),
         ],
@@ -324,9 +354,8 @@ class _ItemsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: EdgeInsets.zero,
-      elevation: 0,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           children: [
             for (final item in order.items)
@@ -336,17 +365,22 @@ class _ItemsCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(item.displayName,
-                          style: const TextStyle(fontSize: 14)),
+                          style: const TextStyle(
+                              fontSize: 14, color: AppColors.textPrimary)),
                     ),
                     Text('×${item.quantity}',
-                        style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
-                    const SizedBox(width: 12),
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.textTertiary)),
+                    const SizedBox(width: AppSpacing.md),
                     SizedBox(
                       width: 72,
                       child: Text(
                         formatFen(item.price * item.quantity),
                         textAlign: TextAlign.right,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary),
                       ),
                     ),
                   ],
@@ -357,11 +391,14 @@ class _ItemsCard extends StatelessWidget {
               children: [
                 const Spacer(),
                 const Text('合计 ',
-                    style: TextStyle(fontSize: 13, color: Colors.grey)),
+                    style: TextStyle(
+                        fontSize: 13, color: AppColors.textSecondary)),
                 Text(
                   formatFen(order.totalFen),
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold, color: Colors.deepOrange),
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.brand),
                 ),
               ],
             ),

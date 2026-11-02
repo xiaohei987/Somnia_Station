@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/tokens.dart';
+import 'press_scale.dart';
+import 'step_button.dart';
+
 /// 数量步进器：− 数量 +；数量为 1 时点 − 由调用方决定移除（F-W006）。
+///
+/// 2026-11-02 美化：与 DishCard 步进器共用 [StepRoundButton] 视觉，
+/// 触达区扩到 40pt，按压有缩放反馈（此前是 22px 裸 GestureDetector）。
 class QtyStepper extends StatelessWidget {
   const QtyStepper({
     super.key,
@@ -20,37 +27,48 @@ class QtyStepper extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _roundButton(
+        _stepButton(
           icon: Icons.remove,
+          filled: false,
           onTap: onDecrement,
-          color: Colors.deepOrange,
         ),
-        SizedBox(width: 24, child: Text('$quantity', textAlign: TextAlign.center)),
-        _roundButton(
+        SizedBox(
+          width: 28,
+          child: Text(
+            '$quantity',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ),
+        _stepButton(
           icon: Icons.add,
+          filled: true,
+          enabled: !incrementDisabled,
           onTap: incrementDisabled ? null : onIncrement,
-          color: Colors.deepOrange,
         ),
       ],
     );
   }
 
-  Widget _roundButton({
+  /// 圆钮 + 8px 命中区外扩（视觉 26 → 触达 42pt）。
+  Widget _stepButton({
     required IconData icon,
-    required Color color,
+    required bool filled,
+    bool enabled = true,
     VoidCallback? onTap,
   }) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Container(
-        width: 22,
-        height: 22,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: color),
-          color: onTap == null ? Colors.grey.shade200 : Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.sm),
+        child: PressScale(
+          child: StepRoundButton(icon: icon, filled: filled, enabled: enabled),
         ),
-        child: Icon(icon, size: 14, color: onTap == null ? Colors.grey : color),
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/config/app_config.dart';
 import '../../core/errors.dart';
 import '../../core/money.dart';
+import '../../core/theme/tokens.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/toast.dart';
 import '../../features/cart/cart_controller.dart';
@@ -106,25 +107,25 @@ class _ConfirmBody extends ConsumerWidget {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           _ItemsCard(cart: cart),
           if (config.enableTakeaway) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             _DiningTypeCard(value: diningType, onChanged: onDiningTypeChanged),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           _FieldsCard(
             dinersController: dinersController,
             noteController: noteController,
             dinersHidden: diningType == DiningType.takeaway, // 打包单不要求人数（F-W015）
           ),
           if (!session.storeOpen) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             _BlockBanner(icon: Icons.store, text: '门店未营业，暂时无法下单'),
           ],
           if (cart.hasSoldOut) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             const _BlockBanner(
               icon: Icons.report,
               text: '购物车中含已售罄菜品，请返回购物车移除后再提交',
@@ -132,41 +133,52 @@ class _ConfirmBody extends ConsumerWidget {
           ],
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(
-            children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('合计', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                  Text(
-                    formatFen(cart.totalFen),
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold, color: Colors.deepOrange),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  onPressed: blocked || submitting || cart.isEmpty
-                      ? null
-                      : () => _submit(context, ref, cart),
-                  child: submitting
-                      ? const SizedBox(
-                          width: 20, height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Text('提交订单'),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppColors.card,
+          border: Border(top: BorderSide(color: AppColors.divider)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md),
+            child: Row(
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('合计',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textTertiary)),
+                    Text(
+                      formatFen(cart.totalFen),
+                      style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.brand),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(width: AppSpacing.lg),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: blocked || submitting || cart.isEmpty
+                        ? null
+                        : () => _submit(context, ref, cart),
+                    child: submitting
+                        ? const SizedBox(
+                            width: 20, height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Text('提交订单'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -180,7 +192,7 @@ class _ConfirmBody extends ConsumerWidget {
       final raw = dinersController.text.trim();
       final parsed = int.tryParse(raw);
       if (parsed == null || parsed < 1 || parsed > 99) {
-        showToast(context, '就餐人数需为 1–99 的整数');
+        showToast(context, '就餐人数需为 1–99 的整数', type: ToastType.error);
         return;
       }
       diners = parsed;
@@ -198,13 +210,36 @@ class _ConfirmBody extends ConsumerWidget {
     } catch (e) {
       if (!context.mounted) return;
       // 失败：明确提示原因（服务端 message 优先），购物车保留（F-W008）。
-      showToast(context, describeError(e));
+      showToast(context, describeError(e), type: ToastType.error);
     }
   }
 
   String get _noteText {
     final text = noteController.text.trim();
     return text.isEmpty ? '' : text; // 备注仅承接规格无法覆盖的自由偏好（F-W014）
+  }
+}
+
+/// 卡片小节标题（美化新增：图标 + 文案的分区头）。
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: AppColors.brand),
+        const SizedBox(width: 6),
+        Text(text,
+            style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary)),
+      ],
+    );
   }
 }
 
@@ -217,11 +252,13 @@ class _ItemsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: EdgeInsets.zero,
-      elevation: 0,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const _SectionTitle(icon: Icons.receipt_long, text: '已选菜品'),
+            const SizedBox(height: AppSpacing.xs),
             for (final line in cart.lines)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -234,20 +271,26 @@ class _ItemsCard extends StatelessWidget {
                             : line.displayName,
                         style: TextStyle(
                             fontSize: 14,
-                            color: line.soldOut ? Colors.red : Colors.black87),
+                            color: line.soldOut
+                                ? AppColors.danger
+                                : AppColors.textPrimary),
                       ),
                     ),
                     Text(
                       '×${line.quantity}',
-                      style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                      style: const TextStyle(
+                          fontSize: 13, color: AppColors.textTertiary),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.md),
                     SizedBox(
                       width: 72,
                       child: Text(
                         formatFen(line.subtotal),
                         textAlign: TextAlign.right,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary),
                       ),
                     ),
                   ],
@@ -257,14 +300,18 @@ class _ItemsCard extends StatelessWidget {
             Row(
               children: [
                 Text('共 ${cart.totalCount} 份',
-                    style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.textTertiary)),
                 const Spacer(),
                 const Text('合计 ',
-                    style: TextStyle(fontSize: 13, color: Colors.grey)),
+                    style: TextStyle(
+                        fontSize: 13, color: AppColors.textSecondary)),
                 Text(
                   formatFen(cart.totalFen),
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold, color: Colors.deepOrange),
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.brand),
                 ),
               ],
             ),
@@ -285,12 +332,12 @@ class _DiningTypeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: EdgeInsets.zero,
-      elevation: 0,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: AppSpacing.sm),
         child: Row(
           children: [
-            const Text('用餐方式', style: TextStyle(fontSize: 14)),
+            const _SectionTitle(icon: Icons.flatware, text: '用餐方式'),
             const Spacer(),
             SegmentedButton<DiningType>(
               segments: const [
@@ -324,15 +371,15 @@ class _FieldsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: EdgeInsets.zero,
-      elevation: 0,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: AppSpacing.xs),
         child: Column(
           children: [
             if (!dinersHidden)
               Row(
                 children: [
-                  const Text('就餐人数', style: TextStyle(fontSize: 14)),
+                  const _SectionTitle(icon: Icons.groups_2, text: '就餐人数'),
                   const Spacer(),
                   SizedBox(
                     width: 120,
@@ -342,14 +389,17 @@ class _FieldsCard extends StatelessWidget {
                       textAlign: TextAlign.right,
                       decoration: const InputDecoration(
                         hintText: '默认 1（选填）',
-                        border: InputBorder.none,
                         isDense: true,
                       ),
                     ),
                   ),
                 ],
               ),
-            if (!dinersHidden) const Divider(height: 1),
+            if (!dinersHidden)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Divider(height: 1),
+              ),
             TextField(
               controller: noteController,
               maxLength: 200, // 前端限流（F-W007）
@@ -357,7 +407,6 @@ class _FieldsCard extends StatelessWidget {
               maxLines: 3,
               decoration: const InputDecoration(
                 hintText: '备注：口味外的其他要求（选填，200 字内）',
-                border: InputBorder.none,
                 counterText: '',
                 isDense: true,
               ),
@@ -378,16 +427,20 @@ class _BlockBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
+        color: AppColors.dangerSoft,
+        borderRadius: BorderRadius.circular(AppRadius.md),
       ),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: Theme.of(context).colorScheme.error),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+          Icon(icon, size: 20, color: AppColors.danger),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(text,
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.danger, height: 1.4)),
+          ),
         ],
       ),
     );

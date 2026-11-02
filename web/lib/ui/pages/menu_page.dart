@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/errors.dart';
+import '../../core/theme/tokens.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/toast.dart';
 import '../../features/cart/cart_controller.dart';
@@ -18,6 +19,7 @@ import '../widgets/call_service_button.dart';
 import '../widgets/cart_bar.dart';
 import '../widgets/cart_panel.dart';
 import '../widgets/dish_card.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/spec_select_sheet.dart';
 
 /// 菜单页（F-W001 扫码进入 + F-W002 分类联动 + F-W003 卡片 + F-W004 搜索）。
@@ -50,11 +52,25 @@ class _MenuPageState extends ConsumerState<MenuPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(knownTableIssue ? Icons.storefront : Icons.wifi_off,
-                      size: 56, color: Colors.grey),
-                  const SizedBox(height: 12),
-                  Text(describeError(error), style: const TextStyle(fontSize: 16)),
-                  const SizedBox(height: 20),
+                  Container(
+                    width: 88,
+                    height: 88,
+                    decoration: const BoxDecoration(
+                      color: AppColors.brandSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      knownTableIssue ? Icons.storefront : Icons.wifi_off,
+                      size: 40,
+                      color: AppColors.brand,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(describeError(error),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 15, color: AppColors.textSecondary)),
+                  const SizedBox(height: AppSpacing.xl),
                   FilledButton.icon(
                     onPressed: () => context.go('/'),
                     icon: const Icon(Icons.qr_code_scanner),
@@ -153,7 +169,7 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
 
   void _addDish(Dish dish) {
     if (dish.isSoldout) {
-      showToast(context, '该菜品已售罄');
+      showToast(context, '该菜品已售罄', type: ToastType.error);
       return;
     }
     if (dish.hasSpecs) {
@@ -165,12 +181,12 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
           ...ref.read(lastSkuByDishProvider),
           dish.id: sku.skuId,
         };
-        showToast(context, '已加入购物车');
+        showToast(context, '已加入购物车', type: ToastType.success);
       });
       return;
     }
     ref.read(cartProvider(widget.tableCode).notifier).add(dish, null);
-    showToast(context, '已加入购物车');
+    showToast(context, '已加入购物车', type: ToastType.success);
   }
 
   @override
@@ -206,33 +222,42 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
             ),
           if (widget.session.storeAnnouncement.isNotEmpty)
             Material(
-              color: Colors.orange.shade50,
+              color: AppColors.brandSoft,
               child: ListTile(
                 dense: true,
-                leading: const Icon(Icons.campaign, size: 20),
+                leading: const Icon(Icons.campaign,
+                    size: 20, color: AppColors.brand),
                 title: Text(widget.session.storeAnnouncement,
-                    style: const TextStyle(fontSize: 13)),
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.brandOnSoft)),
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
             child: TextField(
               controller: _searchController,
               onChanged: _onSearchChanged,
               decoration: InputDecoration(
                 isDense: true,
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: const Icon(Icons.search,
+                    size: 20, color: AppColors.textTertiary),
                 hintText: '搜索菜品',
                 suffixIcon: searchQuery.isNotEmpty
                     ? IconButton(
-                        icon: const Icon(Icons.clear),
+                        icon: const Icon(Icons.clear,
+                            size: 18, color: AppColors.textTertiary),
                         onPressed: () {
                           _searchController.clear();
                           ref.read(menuSearchProvider.notifier).state = '';
                         },
                       )
                     : null,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
+                // 胶囊搜索框（覆盖主题默认 radius 12）。
+                border: _searchBorder(BorderSide.none),
+                enabledBorder: _searchBorder(BorderSide.none),
+                focusedBorder: _searchBorder(
+                    const BorderSide(color: AppColors.brand, width: 1.4)),
               ),
             ),
           ),
@@ -243,16 +268,22 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
               loading: () => const LoadingSkeleton(),
               data: (menu) {
                 if (menu.isEmpty) {
-                  return const Center(child: Text('菜单准备中，敬请期待'));
+                  return const EmptyState(
+                    icon: Icons.restaurant_menu,
+                    title: '菜单准备中，敬请期待',
+                  );
                 }
                 if (searchQuery.isNotEmpty) {
                   final results =
                       ref.watch(menuSearchResultProvider(widget.tableCode));
                   if (results.isEmpty) {
-                    return const Center(child: Text('没有找到相关菜品，换个关键词试试'));
+                    return const EmptyState(
+                      icon: Icons.search_off,
+                      title: '没有找到相关菜品，换个关键词试试',
+                    );
                   }
                   return ListView.builder(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(AppSpacing.md),
                     itemCount: results.length,
                     itemBuilder: (_, i) => DishCard(
                       tableCode: widget.tableCode,
@@ -286,6 +317,11 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
       ),
     );
   }
+
+  OutlineInputBorder _searchBorder(BorderSide side) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        borderSide: side,
+      );
 }
 
 /// 左侧分类导航 + 右侧菜品列表（375–430pt 单屏，无横向滚动，F-W002）。
@@ -316,28 +352,35 @@ class _CategoryListView extends StatelessWidget {
         SizedBox(
           width: 88,
           child: Material(
-            color: Colors.grey.shade100,
+            color: AppColors.rail,
             child: ListView.builder(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
               itemCount: menu.categories.length,
               itemBuilder: (_, i) {
                 final category = menu.categories[i];
                 final selected = category.id == activeCategory;
+                // 选中态 = 白色圆角胶囊 + 橙色加粗文字（替代原 3px 左边框）。
                 return InkWell(
                   onTap: () => onCategoryTap(category.id),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
-                    decoration: selected
-                        ? const BoxDecoration(
-                            border: Border(
-                                left: BorderSide(color: Colors.deepOrange, width: 3)))
-                        : null,
+                    margin: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selected ? AppColors.card : Colors.transparent,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
                     child: Text(
                       category.name,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                        color: selected ? Colors.deepOrange : Colors.black87,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.normal,
+                        color: selected
+                            ? AppColors.brand
+                            : AppColors.textSecondary,
                       ),
                     ),
                   ),
@@ -367,9 +410,12 @@ class _CategoryListView extends StatelessWidget {
       cursor--;
       final dishes = category.dishes;
       if (dishes.isEmpty && cursor == 0) {
+        // 高度需与 _computeOffsets 的 emptyHeight（68）一致，联动定位才准确。
         return const Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(child: Text('该分类暂无菜品', style: TextStyle(color: Colors.grey))),
+          padding: EdgeInsets.all(AppSpacing.xxl),
+          child: Center(
+              child: Text('该分类暂无菜品',
+                  style: TextStyle(color: AppColors.textTertiary))),
         );
       }
       if (cursor < dishes.length) {
@@ -389,14 +435,31 @@ class _CategoryListView extends StatelessWidget {
     return const SizedBox.shrink();
   }
 
+  /// 分类头：橙色短条点缀 + 加粗标题（高度 40 供偏移推算用）。
   Widget _header(MenuCategory category) {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       height: 40,
       alignment: Alignment.centerLeft,
-      child: Text(
-        category.name,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            height: 14,
+            decoration: BoxDecoration(
+              color: AppColors.brand,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            category.name,
+            style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary),
+          ),
+        ],
       ),
     );
   }

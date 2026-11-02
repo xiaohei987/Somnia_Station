@@ -9,10 +9,29 @@
   <title>扫码点餐</title>
   <link rel="manifest" href="manifest.json">
   <style>
-    html, body { margin: 0; padding: 0; background: #FFFFFF; }
+    /* 启动底色与 app 背景色一致（AppColors.bg），避免加载时白屏跳变 */
+    html, body { margin: 0; padding: 0; background: #F7F4F0; }
+    /* Flutter 引擎首帧渲染前的品牌化加载态（渲染后由 flutter-first-frame 移除） */
+    #boot-splash {
+      position: fixed; inset: 0; z-index: 1;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #boot-splash .ring {
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 3px solid #FFD9C9; border-top-color: #FF5722;
+      animation: boot-spin 0.9s linear infinite;
+    }
+    @keyframes boot-spin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
+  <div id="boot-splash"><div class="ring"></div></div>
   <script src="flutter_bootstrap.js" async></script>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('boot-splash');
+      if (splash) splash.remove();
+    });
+  </script>
 </body>
 </html>

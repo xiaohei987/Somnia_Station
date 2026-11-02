@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/errors.dart';
 import '../../core/money.dart';
+import '../../core/theme/tokens.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/toast.dart';
 import '../../features/order/order_list_controller.dart';
@@ -16,6 +17,9 @@ import '../../features/session/dining_mode.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
 import '../../features/session/tables.dart';
+import '../widgets/app_card.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/order_status_visual.dart';
 import 'menu_page.dart';
 import 'scan_guide_page.dart';
 
@@ -105,49 +109,116 @@ class _DiningModeChooser extends ConsumerWidget {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(AppSpacing.xxl),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.restaurant_menu,
-                    size: 64, color: Colors.deepOrange),
-                const SizedBox(height: 14),
+                // 品牌主视觉：橙色渐变圆底。
+                Container(
+                  width: 96,
+                  height: 96,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [AppColors.brand, AppColors.brandDeep],
+                    ),
+                    boxShadow: AppShadows.floating,
+                  ),
+                  child: const Icon(Icons.restaurant_menu,
+                      size: 44, color: Colors.white),
+                ),
+                const SizedBox(height: AppSpacing.lg),
                 const Text('请选择用餐方式',
-                    style:
-                        TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary)),
                 const SizedBox(height: 6),
                 const Text('选择后将进入点餐；之后可在「餐桌号」页随时切换',
-                    style: TextStyle(fontSize: 13, color: Colors.grey)),
-                const SizedBox(height: 28),
-                SizedBox(
-                  width: 280,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16)),
-                    onPressed: () =>
-                        setDiningMode(ref, tableCode, DiningMode.dineIn),
-                    icon: const Icon(Icons.event_seat),
-                    label: const Text('堂食 · 在本桌用餐',
-                        style: TextStyle(fontSize: 15)),
-                  ),
+                    style: TextStyle(
+                        fontSize: 13, color: AppColors.textTertiary)),
+                const SizedBox(height: AppSpacing.xxl),
+                _ModeOptionCard(
+                  icon: Icons.event_seat,
+                  iconColor: AppColors.brand,
+                  iconBg: AppColors.brandSoft,
+                  title: '堂食 · 在本桌用餐',
+                  subtitle: '菜品做好后直接送到桌边',
+                  onTap: () =>
+                      setDiningMode(ref, tableCode, DiningMode.dineIn),
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: 280,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16)),
-                    onPressed: () =>
-                        setDiningMode(ref, tableCode, DiningMode.takeaway),
-                    icon: const Icon(Icons.shopping_bag_outlined),
-                    label: const Text('打包自取 · 到取餐口取餐',
-                        style: TextStyle(fontSize: 15)),
-                  ),
+                const SizedBox(height: AppSpacing.md),
+                _ModeOptionCard(
+                  icon: Icons.shopping_bag_outlined,
+                  iconColor: AppColors.info,
+                  iconBg: AppColors.infoSoft,
+                  title: '打包自取 · 到取餐口取餐',
+                  subtitle: '做好后凭取餐号带走，免等位',
+                  onTap: () =>
+                      setDiningMode(ref, tableCode, DiningMode.takeaway),
                 ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 用餐方式选项卡（美化新增）：图标 + 标题 + 说明，整卡可点。
+class _ModeOptionCard extends StatelessWidget {
+  const _ModeOptionCard({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBg,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+            child: Icon(icon, color: iconColor, size: 24),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary)),
+                const SizedBox(height: 2),
+                Text(subtitle,
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.textTertiary)),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right,
+              size: 20, color: AppColors.textTertiary),
+        ],
       ),
     );
   }
@@ -166,14 +237,17 @@ class TableInfoTab extends ConsumerWidget {
     if (code == null) {
       // 未绑定桌台：直接提供选桌。
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
           const Text('请选择餐桌',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
+              style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary)),
+          const SizedBox(height: AppSpacing.xs),
           const Text('选择桌台后即可开始点餐；也可扫描桌台二维码进入',
-              style: TextStyle(fontSize: 13, color: Colors.grey)),
-          const SizedBox(height: 12),
+              style: TextStyle(fontSize: 13, color: AppColors.textTertiary)),
+          const SizedBox(height: AppSpacing.md),
           const _TablePicker(tableCode: null, highlightCurrent: false),
         ],
       );
@@ -186,88 +260,112 @@ class TableInfoTab extends ConsumerWidget {
         final isTakeaway =
             ref.watch(diningModeProvider(code)) == DiningMode.takeaway;
         return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: const [BoxShadow(color: Color(0x11000000), blurRadius: 8)],
-            ),
+          AppCard(
+            padding: const EdgeInsets.all(AppSpacing.xl),
             child: Column(
               children: [
                 Text(session.storeName,
-                    style: const TextStyle(fontSize: 15, color: Colors.grey)),
+                    style: const TextStyle(
+                        fontSize: 14, color: AppColors.textTertiary)),
                 const SizedBox(height: 6),
                 Text(
                   isTakeaway ? '打包自取' : session.tableName,
                   style: TextStyle(
                       fontSize: isTakeaway ? 26 : 34,
                       fontWeight: FontWeight.bold,
-                      color: isTakeaway ? Colors.blue : null),
+                      color:
+                          isTakeaway ? AppColors.info : AppColors.textPrimary),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      session.storeOpen ? Icons.store : Icons.block,
-                      size: 16,
-                      color: session.storeOpen ? Colors.green : Colors.red,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(session.storeOpen ? '营业中' : '门店未营业',
+                // 营业状态：软色胶囊 + 状态点。
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: session.storeOpen
+                        ? AppColors.successSoft
+                        : AppColors.dangerSoft,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: session.storeOpen
+                              ? AppColors.success
+                              : AppColors.danger,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        session.storeOpen ? '营业中' : '门店未营业',
                         style: TextStyle(
-                            fontSize: 13,
-                            color: session.storeOpen ? Colors.green : Colors.red)),
-                  ],
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: session.storeOpen
+                                ? AppColors.success
+                                : AppColors.danger),
+                      ),
+                    ],
+                  ),
                 ),
                 if (isTakeaway) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpacing.sm),
                   Text('订单完成后凭取餐号到取餐口取餐',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textTertiary)),
                 ],
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           if (session.storeAnnouncement.isNotEmpty)
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppSpacing.md),
               decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(12),
+                color: AppColors.brandSoft,
+                borderRadius: BorderRadius.circular(AppRadius.md),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.campaign, size: 18),
-                  const SizedBox(width: 8),
+                  const Icon(Icons.campaign,
+                      size: 18, color: AppColors.brand),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
                       child: Text(session.storeAnnouncement,
-                          style: const TextStyle(fontSize: 13))),
+                          style: const TextStyle(
+                              fontSize: 13,
+                              color: AppColors.brandOnSoft))),
                 ],
               ),
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: Colors.grey.shade100,
-              borderRadius: BorderRadius.circular(12),
+              color: AppColors.fieldFill,
+              borderRadius: BorderRadius.circular(AppRadius.md),
             ),
             child: const Row(
               children: [
-                Icon(Icons.schedule, size: 16, color: Colors.grey),
-                SizedBox(width: 8),
+                Icon(Icons.schedule,
+                    size: 16, color: AppColors.textTertiary),
+                SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text('桌台会话有效 · 30 分钟内重新进入将保留购物车',
-                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                      style: TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary)),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: AppSpacing.xl),
           FilledButton.icon(
             style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14)),
@@ -296,9 +394,9 @@ class TableInfoTab extends ConsumerWidget {
             icon: const Icon(Icons.qr_code_scanner, size: 18),
             label: const Text('重新扫码 / 换桌'),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           const Divider(),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           // 打包模式不占用桌台：选桌高亮关闭（当前桌仍显示「空闲」）。
           _TablePicker(tableCode: code, highlightCurrent: !isTakeaway),
         ],
@@ -328,11 +426,15 @@ class _TablePicker extends ConsumerWidget {
         Row(
           children: [
             const Text('选择餐桌',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary)),
             const Spacer(),
             IconButton(
               tooltip: '刷新桌台状态',
-              icon: const Icon(Icons.refresh, size: 20),
+              icon: const Icon(Icons.refresh,
+                  size: 20, color: AppColors.textSecondary),
               onPressed: () => ref.invalidate(tablesProvider),
             ),
           ],
@@ -350,7 +452,8 @@ class _TablePicker extends ConsumerWidget {
                   isCurrent: highlightCurrent && table.code == tableCode,
                   onTap: () {
                     if (table.occupied) {
-                      showToast(context, '该桌正在用餐，请选择空闲桌台');
+                      showToast(context, '该桌正在用餐，请选择空闲桌台',
+                          type: ToastType.error);
                       return;
                     }
                     // 选桌进入 = 堂食（打包模式切换见餐桌号页按钮）。
@@ -367,7 +470,7 @@ class _TablePicker extends ConsumerWidget {
         ),
         const SizedBox(height: 6),
         const Text('灰色为正在用餐的桌台，点击空闲桌台即可入座点餐',
-            style: TextStyle(fontSize: 11, color: Colors.grey)),
+            style: TextStyle(fontSize: 11, color: AppColors.textTertiary)),
       ],
     );
   }
@@ -387,54 +490,77 @@ class _TableTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final occupied = table.occupied;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 78,
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: occupied ? Colors.grey.shade200 : Colors.green.shade50,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isCurrent
-                ? Colors.deepOrange
-                : (occupied ? Colors.grey.shade300 : Colors.green.shade200),
-            width: isCurrent ? 2 : 1,
+    // 配色：有人 = 灰底禁用感；空闲 = 浅绿底；当前桌 = 白底橙描边加粗。
+    final Color bg;
+    final Color border;
+    final double borderWidth;
+    if (isCurrent) {
+      bg = AppColors.card;
+      border = AppColors.brand;
+      borderWidth = 2;
+    } else if (occupied) {
+      bg = AppColors.fieldFill;
+      border = AppColors.divider;
+      borderWidth = 1;
+    } else {
+      bg = AppColors.successSoft;
+      border = AppColors.success.withValues(alpha: 0.35);
+      borderWidth = 1;
+    }
+    final statusColor = isCurrent
+        ? AppColors.brand
+        : occupied
+            ? AppColors.textTertiary
+            : AppColors.success;
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          width: 78,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: border, width: borderWidth),
           ),
-        ),
-        child: Column(
-          children: [
-            Text(table.name,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: occupied ? Colors.grey : Colors.black87,
-                )),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: occupied ? Colors.grey : Colors.green,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  isCurrent ? '当前' : (occupied ? '有人' : '空闲'),
+          child: Column(
+            children: [
+              Text(table.name,
                   style: TextStyle(
-                    fontSize: 11,
-                    color: isCurrent
-                        ? Colors.deepOrange
-                        : (occupied ? Colors.grey : Colors.green),
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: occupied
+                        ? AppColors.textTertiary
+                        : AppColors.textPrimary,
+                  )),
+              const SizedBox(height: AppSpacing.xs),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: statusColor,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    isCurrent ? '当前' : (occupied ? '有人' : '空闲'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight:
+                          isCurrent ? FontWeight.w600 : FontWeight.normal,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -466,10 +592,10 @@ class _CallServiceActionState extends ConsumerState<_CallServiceAction> {
       final seconds =
           await ref.read(serviceCallProvider(widget.tableCode).notifier).call();
       if (!mounted) return;
-      showToast(context, '已通知服务员');
+      showToast(context, '已通知服务员', type: ToastType.success);
       _startCountdown(seconds);
     } catch (e) {
-      if (mounted) showToast(context, describeError(e));
+      if (mounted) showToast(context, describeError(e), type: ToastType.error);
     }
   }
 
@@ -493,10 +619,12 @@ class _CallServiceActionState extends ConsumerState<_CallServiceAction> {
     return FilledButton.tonalIcon(
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        backgroundColor: cooling ? Colors.grey.shade300 : null,
+        backgroundColor: cooling ? AppColors.fieldFill : null,
+        foregroundColor: cooling ? AppColors.textTertiary : null,
       ),
       onPressed: cooling ? null : _call,
-      icon: const Icon(Icons.notifications_active, size: 18),
+      icon: Icon(cooling ? Icons.schedule : Icons.notifications_active,
+          size: 18),
       label: Text(cooling ? '呼叫冷却中（$_remaining s）' : '呼叫服务员'),
     );
   }
@@ -522,15 +650,20 @@ class OrdersTab extends ConsumerWidget {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
+          padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg, AppSpacing.lg, AppSpacing.sm, AppSpacing.xs),
           child: Row(
             children: [
               const Text('本桌订单',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary)),
               const Spacer(),
               IconButton(
                 tooltip: '刷新',
-                icon: const Icon(Icons.refresh),
+                icon: const Icon(Icons.refresh,
+                    size: 20, color: AppColors.textSecondary),
                 onPressed: () => ref.invalidate(orderListProvider(code)),
               ),
             ],
@@ -542,61 +675,85 @@ class OrdersTab extends ConsumerWidget {
             onRetry: () => ref.invalidate(orderListProvider(code)),
             data: (orders) {
               if (orders.isEmpty) {
-                return Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.receipt_long,
-                          size: 56, color: Colors.grey),
-                      const SizedBox(height: 12),
-                      const Text('还没有订单', style: TextStyle(color: Colors.grey)),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: onGoOrder,
-                        child: const Text('去点单'),
-                      ),
-                    ],
-                  ),
+                return EmptyState(
+                  icon: Icons.receipt_long,
+                  title: '还没有订单',
+                  subtitle: '点几道喜欢的菜，订单进度会显示在这里',
+                  actionLabel: '去点单',
+                  onAction: onGoOrder,
                 );
               }
               return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.lg),
                 itemCount: orders.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
                 itemBuilder: (_, i) {
                   final order = orders[i];
-                  final (icon, color) = switch (order.status) {
-                    OrderStatus.pendingAccept => (Icons.hourglass_top, Colors.orange),
-                    OrderStatus.pendingPay => (Icons.payments, Colors.orange),
-                    OrderStatus.cooking => (Icons.local_fire_department, Colors.deepOrange),
-                    OrderStatus.completed => (Icons.check_circle, Colors.green),
-                    OrderStatus.cancelled => (Icons.cancel, Colors.red),
-                  };
-                  return Card(
-                    margin: EdgeInsets.zero,
-                    elevation: 0,
-                    child: ListTile(
-                      leading: Icon(icon, color: color),
-                      title: Text(
-                        order.isTakeaway
-                            ? '打包${order.pickupNo != null ? ' · 取餐号 ${order.pickupNo}' : ''} · ${order.items.length} 项'
-                            : '${order.tableName ?? '桌台订单'} · ${order.items.length} 项',
-                        style: const TextStyle(fontSize: 14),
-                      ),
-                      subtitle: Text(
-                        '${order.status.displayText}\n${order.orderId}',
-                        style: const TextStyle(fontSize: 12),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      isThreeLine: true,
-                      trailing: Text(
-                        formatFen(order.totalFen),
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.bold),
-                      ),
-                      onTap: () =>
-                          context.push('/t/$code/order/${order.orderId}'),
+                  final visual = statusVisual(order.status);
+                  return AppCard(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md, vertical: 10),
+                    onTap: () =>
+                        context.push('/t/$code/order/${order.orderId}'),
+                    child: Row(
+                      children: [
+                        // 状态图标：软色圆底（替代原裸 ListTile leading）。
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: visual.softBg,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(visual.icon, size: 20, color: visual.color),
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      order.isTakeaway
+                                          ? '打包${order.pickupNo != null ? ' · 取餐号 ${order.pickupNo}' : ''} · ${order.items.length} 项'
+                                          : '${order.tableName ?? '桌台订单'} · ${order.items.length} 项',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textPrimary),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  // 状态徽章（美化新增，替代原 subtitle 纯文字）。
+                                  OrderStatusBadge(status: order.status),
+                                ],
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                order.orderId,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.textTertiary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Text(
+                          formatFen(order.totalFen),
+                          style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.brand),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -607,10 +764,11 @@ class OrdersTab extends ConsumerWidget {
         // 底部合计栏：每单金额之和 + 结账按钮（呼叫商家结账，2026-11-02）。
         if (orders.isNotEmpty)
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 8, 12, 10),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              border: Border(top: BorderSide(color: Colors.grey.shade200)),
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg, AppSpacing.sm, AppSpacing.md, 10),
+            decoration: const BoxDecoration(
+              color: AppColors.card,
+              border: Border(top: BorderSide(color: AppColors.divider)),
             ),
             child: Row(
               children: [
@@ -619,19 +777,20 @@ class OrdersTab extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('共 ${orders.length} 单',
-                        style: TextStyle(
-                            fontSize: 11, color: Colors.grey.shade600)),
+                        style: const TextStyle(
+                            fontSize: 11, color: AppColors.textTertiary)),
                     Row(
                       children: [
                         const Text('合计 ',
-                            style:
-                                TextStyle(fontSize: 13, color: Colors.grey)),
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: AppColors.textSecondary)),
                         Text(
                           formatFen(totalFen),
                           style: const TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.bold,
-                              color: Colors.deepOrange),
+                              color: AppColors.brand),
                         ),
                       ],
                     ),
@@ -659,16 +818,21 @@ class _CheckoutButton extends ConsumerWidget {
     final checkout = ref.watch(checkoutProvider(tableCode));
     return FilledButton.icon(
       style: FilledButton.styleFrom(
-        backgroundColor: checkout.notified ? Colors.green : Colors.deepOrange,
+        backgroundColor: checkout.notified ? AppColors.success : null,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       ),
       onPressed: checkout.idle
           ? () async {
               try {
                 await ref.read(checkoutProvider(tableCode).notifier).request();
-                if (context.mounted) showToast(context, '已通知商家结账，请稍候');
+                if (context.mounted) {
+                  showToast(context, '已通知商家结账，请稍候',
+                      type: ToastType.success);
+                }
               } catch (e) {
-                if (context.mounted) showToast(context, describeError(e));
+                if (context.mounted) {
+                  showToast(context, describeError(e), type: ToastType.error);
+                }
               }
             }
           : null,
@@ -695,20 +859,6 @@ class _NoTablePrompt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.qr_code_scanner, size: 56, color: Colors.grey),
-            const SizedBox(height: 12),
-            Text(hint,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.grey)),
-          ],
-        ),
-      ),
-    );
+    return EmptyState(icon: Icons.qr_code_scanner, title: hint);
   }
 }

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../core/theme/tokens.dart';
 import '../../features/menu/menu_models.dart';
+import 'dish_image.dart';
 
 /// 规格选择面板（F-W014）：必选组全部选定才可加购；单价实时按差价计算。
+/// 圆角与拖拽把手由 appTheme.bottomSheetTheme 统一提供。
 Future<void> showSpecSelectSheet(
   BuildContext context,
   Dish dish, {
@@ -12,7 +15,6 @@ Future<void> showSpecSelectSheet(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
     builder: (_) => SpecSelectSheet(dish: dish, onAdd: onAdd),
   );
 }
@@ -77,23 +79,44 @@ class _SpecSelectSheetState extends State<SpecSelectSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // 头部：缩略图 + 名称 + 实时价格（价格全文仅此一处）。
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, AppSpacing.sm),
               child: Row(
                 children: [
-                  Text(_dish.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                  const Spacer(),
+                  SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: DishImage(
+                      image: _dish.image,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      _dish.name,
+                      style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
                   Text(
                     formatFen(_currentPriceFen),
                     style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.bold, color: Colors.deepOrange),
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.brand),
                   ),
                 ],
               ),
             ),
             for (final group in _dish.specs ?? const <SpecGroup>[]) _groupSection(group),
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppSpacing.lg),
               child: FilledButton(
                 onPressed: canAdd
                     ? () {
@@ -127,22 +150,28 @@ class _SpecSelectSheetState extends State<SpecSelectSheet> {
 
   Widget _groupSection(SpecGroup group) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Text(group.name,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary)),
               if (group.required)
-                const Text('（必选）', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const Text('（必选）',
+                    style: TextStyle(
+                        fontSize: 12, color: AppColors.textTertiary)),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
             children: [
               for (final option in group.options)
                 _OptionChip(
@@ -176,17 +205,25 @@ class _OptionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    // 选中态 = 浅橙底 + 橙字（替换此前 secondaryContainer 默认色，
+    // 与全 app 橙色主色统一）；不可售组合置灰禁选（F-W014）。
     return Opacity(
       opacity: disabled ? 0.35 : 1,
       child: ChoiceChip(
         label: Text(label),
         selected: selected,
+        showCheckmark: false,
         onSelected: disabled ? null : (_) => onTap(),
-        selectedColor: scheme.secondaryContainer,
+        selectedColor: AppColors.brandSoft,
+        side: BorderSide(
+          color: selected ? AppColors.brand : AppColors.divider,
+        ),
         labelStyle: TextStyle(
           fontSize: 13,
-          color: disabled ? Colors.grey : null,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+          color: disabled
+              ? AppColors.textTertiary
+              : (selected ? AppColors.brandOnSoft : AppColors.textPrimary),
         ),
       ),
     );
