@@ -35,9 +35,11 @@ class SubmitController extends FamilyNotifier<SubmitPhase, String> {
             note: note,
             diningType: diningType,
           );
-      // 成功 → 清空购物车（F-W008）+ 记录最近订单（F-W009 历史入口）。
+      // 成功 → 清空购物车（F-W008）+ 记录订单（订单页 Tab / 最近订单入口）。
       ref.read(cartProvider(arg).notifier).clear();
-      await ref.read(localStoreProvider).writeLastOrder(arg, order.orderId);
+      final store = ref.read(localStoreProvider);
+      await store.writeLastOrder(arg, order.orderId);
+      await store.appendOrderId(arg, order.orderId);
       return order;
     } finally {
       state = SubmitPhase.idle;

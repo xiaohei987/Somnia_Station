@@ -6,14 +6,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/errors.dart';
-import '../../core/storage/local_store.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/toast.dart';
 import '../../features/cart/cart_controller.dart';
 import '../../features/menu/menu_models.dart';
 import '../../features/menu/menu_providers.dart';
-import '../../features/order/order_models.dart';
-import '../../features/order/order_repository.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
 import '../widgets/call_service_button.dart';
@@ -91,13 +88,11 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
   /// 各分类在列表内容中的起始偏移（由 item 高度推算，F-W002 联动定位）。
   Map<String, double> _categoryOffsets = const {};
   String _activeCategory = '';
-  Order? _activeLastOrder;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    _checkLastOrder();
   }
 
   @override
@@ -107,19 +102,6 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
     _searchController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
-  }
-
-  /// 最近订单入口（F-W009「历史入口」）：进行中订单在菜单页展示 chip。
-  Future<void> _checkLastOrder() async {
-    final orderId = ref.read(localStoreProvider).readLastOrder(widget.tableCode);
-    if (orderId == null) return;
-    try {
-      final order = await ref.read(orderRepositoryProvider).getOrder(orderId);
-      if (!mounted || order.status.isTerminal) return;
-      setState(() => _activeLastOrder = order);
-    } catch (_) {
-      // 入口探测失败静默忽略（不影响点餐主流程）。
-    }
   }
 
   /// 滚动联动（F-W002）：以「当前视口顶部所在的分类」高亮，变化时才 setState。
@@ -194,18 +176,6 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.session.title),
-        actions: [
-          if (_activeLastOrder != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ActionChip(
-                avatar: const Icon(Icons.receipt_long, size: 18),
-                label: const Text('订单进度'),
-                onPressed: () => context
-                    .push('/t/${widget.tableCode}/order/${_activeLastOrder!.orderId}'),
-              ),
-            ),
-        ],
       ),
       floatingActionButton: config.enableCallService
           ? CallServiceButton(tableCode: widget.tableCode)

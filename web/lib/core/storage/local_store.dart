@@ -69,7 +69,24 @@ class LocalStore {
 
   Future<void> clearCart(String tableCode) => _prefs.remove('cart_$tableCode');
 
-  // ---- 最近订单（历史入口，F-W009）----
+  // ---- 订单记录（订单页 Tab）----
+
+  /// 每桌保留最近的订单 ID（新单在前，最多 20 条），详情按 ID 逐单拉取。
+  static const _maxOrderRecords = 20;
+
+  Future<void> appendOrderId(String tableCode, String orderId) async {
+    final ids = readOrderIds(tableCode);
+    final next = [orderId, ...ids.where((id) => id != orderId)];
+    await _prefs.setStringList(
+      'orders_$tableCode',
+      next.take(_maxOrderRecords).toList(),
+    );
+  }
+
+  List<String> readOrderIds(String tableCode) =>
+      _prefs.getStringList('orders_$tableCode') ?? const [];
+
+  // ---- 最近订单（菜单页入口）----
 
   Future<void> writeLastOrder(String tableCode, String orderId) =>
       _prefs.setString('lastOrder_$tableCode', orderId);
