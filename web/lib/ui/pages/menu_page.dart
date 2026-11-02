@@ -13,6 +13,7 @@ import '../../features/menu/menu_models.dart';
 import '../../features/menu/menu_providers.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
+import '../../features/session/dining_mode.dart';
 import '../widgets/call_service_button.dart';
 import '../widgets/cart_bar.dart';
 import '../widgets/cart_panel.dart';
@@ -180,7 +181,13 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.session.title),
+        // 打包模式不显示桌号（2026-11-02）：仅门店名。
+        title: Text(
+          ref.watch(diningModeProvider(widget.tableCode)) ==
+                  DiningMode.takeaway
+              ? widget.session.storeName
+              : widget.session.title,
+        ),
       ),
       floatingActionButton: config.enableCallService
           ? CallServiceButton(tableCode: widget.tableCode)

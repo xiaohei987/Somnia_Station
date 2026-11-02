@@ -11,6 +11,7 @@ import '../../features/cart/cart_controller.dart';
 import '../../features/cart/cart_models.dart';
 import '../../features/order/order_models.dart';
 import '../../features/order/submit_controller.dart';
+import '../../features/session/dining_mode.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
 
@@ -28,7 +29,11 @@ class OrderConfirmPage extends ConsumerStatefulWidget {
 class _OrderConfirmPageState extends ConsumerState<OrderConfirmPage> {
   final _dinersController = TextEditingController(text: '1');
   final _noteController = TextEditingController();
-  DiningType _diningType = DiningType.dineIn;
+  // 默认用餐方式 = 进入桌台时所选（堂食/打包对话框，2026-11-02）。
+  late DiningType _diningType = ref.read(diningModeProvider(widget.tableCode)) ==
+          DiningMode.takeaway
+      ? DiningType.takeaway
+      : DiningType.dineIn;
 
   @override
   void dispose() {
@@ -49,7 +54,17 @@ class _OrderConfirmPageState extends ConsumerState<OrderConfirmPage> {
         dinersController: _dinersController,
         noteController: _noteController,
         diningType: _diningType,
-        onDiningTypeChanged: (t) => setState(() => _diningType = t),
+        onDiningTypeChanged: (t) {
+          setState(() => _diningType = t);
+          // 切换同步回会话模式（菜单标题 / 餐桌号页 / 后续默认值联动）。
+          setDiningMode(
+            ref,
+            widget.tableCode,
+            t == DiningType.takeaway
+                ? DiningMode.takeaway
+                : DiningMode.dineIn,
+          );
+        },
       ),
     );
   }

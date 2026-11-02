@@ -12,6 +12,7 @@ import '../../features/order/order_list_controller.dart';
 import '../../features/order/order_models.dart';
 import '../../features/service_call/checkout.dart';
 import '../../features/service_call/service_call.dart';
+import '../../features/session/dining_mode.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
 import '../../features/session/tables.dart';
@@ -50,6 +51,12 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   Widget build(BuildContext context) {
     final code = widget.tableCode;
+    // 进入桌台先选择用餐方式（堂食 / 打包自取，2026-11-02 需求）；
+    // 已选择过（持久化）则直接进入，可在餐桌号页切换。
+    if (code != null &&
+        ref.watch(diningModeProvider(code)) == null) {
+      return _DiningModeChooser(tableCode: code);
+    }
     return Scaffold(
       body: IndexedStack(
         index: _index,
@@ -85,6 +92,67 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
+/// 用餐方式选择页（2026-11-02 需求）：扫桌台码进入时先选 堂食 / 打包自取。
+/// 堂食 → 正常进入该桌点单；打包自取 → 点单页不显示桌号、不占用桌台。
+class _DiningModeChooser extends ConsumerWidget {
+  const _DiningModeChooser({required this.tableCode});
+
+  final String tableCode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.restaurant_menu,
+                    size: 64, color: Colors.deepOrange),
+                const SizedBox(height: 14),
+                const Text('请选择用餐方式',
+                    style:
+                        TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                const Text('选择后将进入点餐；之后可在「餐桌号」页随时切换',
+                    style: TextStyle(fontSize: 13, color: Colors.grey)),
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: 280,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16)),
+                    onPressed: () =>
+                        setDiningMode(ref, tableCode, DiningMode.dineIn),
+                    icon: const Icon(Icons.event_seat),
+                    label: const Text('堂食 · 在本桌用餐',
+                        style: TextStyle(fontSize: 15)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: 280,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16)),
+                    onPressed: () =>
+                        setDiningMode(ref, tableCode, DiningMode.takeaway),
+                    icon: const Icon(Icons.shopping_bag_outlined),
+                    label: const Text('打包自取 · 到取餐口取餐',
+                        style: TextStyle(fontSize: 15)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 餐桌号 Tab：桌台与门店信息、会话状态、呼叫服务、桌台选择（有人/没人）。
 class TableInfoTab extends ConsumerWidget {
   const TableInfoTab({super.key, required this.tableCode, required this.onGoOrder});
@@ -106,14 +174,18 @@ class TableInfoTab extends ConsumerWidget {
           const Text('选择桌台后即可开始点餐；也可扫描桌台二维码进入',
               style: TextStyle(fontSize: 13, color: Colors.grey)),
           const SizedBox(height: 12),
-          const _TablePicker(tableCode: null),
+          const _TablePicker(tableCode: null, highlightCurrent: false),
         ],
       );
     }
     return AsyncView<TableSession>(
       async: ref.watch(sessionProvider(code)),
       onRetry: () => ref.invalidate(sessionProvider(code)),
-      data: (session) => ListView(
+      data: (session) {
+        // 打包模式：隐藏桌号（显示「打包自取」），不占用桌台。
+        final isTakeaway =
+            ref.watch(diningModeProvider(code)) == DiningMode.takeaway;
+        return ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Container(
@@ -128,9 +200,13 @@ class TableInfoTab extends ConsumerWidget {
                 Text(session.storeName,
                     style: const TextStyle(fontSize: 15, color: Colors.grey)),
                 const SizedBox(height: 6),
-                Text(session.tableName,
-                    style: const TextStyle(
-                        fontSize: 34, fontWeight: FontWeight.bold)),
+                Text(
+                  isTakeaway ? '打包自取' : session.tableName,
+                  style: TextStyle(
+                      fontSize: isTakeaway ? 26 : 34,
+                      fontWeight: FontWeight.bold,
+                      color: isTakeaway ? Colors.blue : null),
+                ),
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -147,6 +223,11 @@ class TableInfoTab extends ConsumerWidget {
                             color: session.storeOpen ? Colors.green : Colors.red)),
                   ],
                 ),
+                if (isTakeaway) ...[
+                  const SizedBox(height: 8),
+                  Text('订单完成后凭取餐号到取餐口取餐',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
               ],
             ),
           ),
@@ -197,6 +278,19 @@ class TableInfoTab extends ConsumerWidget {
           const SizedBox(height: 10),
           _CallServiceAction(tableCode: code),
           const SizedBox(height: 10),
+          // 模式切换（2026-11-02）：打包 ⇄ 堂食，随时可换（购物车保留）。
+          TextButton.icon(
+            onPressed: () => setDiningMode(
+              ref,
+              code,
+              isTakeaway ? DiningMode.dineIn : DiningMode.takeaway,
+            ),
+            icon: Icon(
+              isTakeaway ? Icons.event_seat : Icons.shopping_bag_outlined,
+              size: 18,
+            ),
+            label: Text(isTakeaway ? '改为堂食 · 在本桌就餐' : '改为打包自取'),
+          ),
           TextButton.icon(
             onPressed: () => context.go('/'),
             icon: const Icon(Icons.qr_code_scanner, size: 18),
@@ -205,9 +299,11 @@ class TableInfoTab extends ConsumerWidget {
           const SizedBox(height: 8),
           const Divider(),
           const SizedBox(height: 8),
-          _TablePicker(tableCode: code),
+          // 打包模式不占用桌台：选桌高亮关闭（当前桌仍显示「空闲」）。
+          _TablePicker(tableCode: code, highlightCurrent: !isTakeaway),
         ],
-      ),
+      );
+      },
     );
   }
 }
@@ -215,10 +311,13 @@ class TableInfoTab extends ConsumerWidget {
 /// 桌台选择网格（选桌需求，2026-11-02）：显示每桌 有人/没人；
 /// 空闲桌可点选进入，有人桌置灰不可选，当前桌高亮标注。
 class _TablePicker extends ConsumerWidget {
-  const _TablePicker({required this.tableCode});
+  const _TablePicker({required this.tableCode, required this.highlightCurrent});
 
   /// 当前绑定的桌台（用于高亮；null 表示尚未绑定）。
   final String? tableCode;
+
+  /// 是否高亮当前桌（打包模式不占用桌台 → 关闭高亮，该桌显示「空闲」）。
+  final bool highlightCurrent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -248,12 +347,17 @@ class _TablePicker extends ConsumerWidget {
               for (final table in tables)
                 _TableTile(
                   table: table,
-                  isCurrent: table.code == tableCode,
+                  isCurrent: highlightCurrent && table.code == tableCode,
                   onTap: () {
                     if (table.occupied) {
                       showToast(context, '该桌正在用餐，请选择空闲桌台');
                       return;
                     }
+                    // 选桌进入 = 堂食（打包模式切换见餐桌号页按钮）。
+                    if (tableCode != null) {
+                      setDiningMode(ref, tableCode!, DiningMode.dineIn);
+                    }
+                    setDiningMode(ref, table.code, DiningMode.dineIn);
                     // 选桌进入：等价于扫该桌二维码（F-W001 深链）。
                     context.go('/t/${table.code}');
                   },
@@ -474,7 +578,9 @@ class OrdersTab extends ConsumerWidget {
                     child: ListTile(
                       leading: Icon(icon, color: color),
                       title: Text(
-                        '${order.tableName ?? '桌台订单'} · ${order.items.length} 项',
+                        order.isTakeaway
+                            ? '打包${order.pickupNo != null ? ' · 取餐号 ${order.pickupNo}' : ''} · ${order.items.length} 项'
+                            : '${order.tableName ?? '桌台订单'} · ${order.items.length} 项',
                         style: const TextStyle(fontSize: 14),
                       ),
                       subtitle: Text(

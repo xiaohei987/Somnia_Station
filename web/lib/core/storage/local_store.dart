@@ -69,6 +69,14 @@ class LocalStore {
 
   Future<void> clearCart(String tableCode) => _prefs.remove('cart_$tableCode');
 
+  // ---- 用餐方式（进入桌台时选择：dine_in / takeaway，2026-11-02） ----
+
+  String? readDiningMode(String tableCode) =>
+      _prefs.getString('mode_$tableCode');
+
+  Future<void> writeDiningMode(String tableCode, String mode) =>
+      _prefs.setString('mode_$tableCode', mode);
+
   // ---- 订单记录（订单页 Tab）----
 
   /// 每桌保留最近的订单 ID（新单在前，最多 20 条），详情按 ID 逐单拉取。
