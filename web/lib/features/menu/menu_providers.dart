@@ -45,6 +45,10 @@ final menuProvider =
 /// 搜索关键词（F-W004；输入去抖在 UI 层处理）。
 final menuSearchProvider = StateProvider<String>((ref) => '');
 
+/// 菜品卡片最近一次加购的规格记忆（dishId → skuId）：
+/// 卡片步进器「+」优先按上次所选规格直接加购，无记忆时弹出规格面板。
+final lastSkuByDishProvider = StateProvider<Map<String, String>>((ref) => {});
+
 /// 关键词过滤结果（名称包含匹配；售罄与下架规则不因搜索改变）。
 final menuSearchResultProvider = Provider.family<List<Dish>, String>((ref, tableCode) {
   final query = ref.watch(menuSearchProvider).trim();

@@ -44,6 +44,13 @@ class DishDetailPage extends ConsumerWidget {
               dish: dish,
               onAdd: (sku) {
                 ref.read(cartProvider(tableCode).notifier).add(dish, sku);
+                // 同步卡片步进器的规格记忆（菜单页「+」直接加同规格）。
+                if (sku != null) {
+                  ref.read(lastSkuByDishProvider.notifier).state = {
+                    ...ref.read(lastSkuByDishProvider),
+                    dish.id: sku.skuId,
+                  };
+                }
                 showToast(context, '已加入购物车');
                 Navigator.of(context).pop(); // 返回菜单页（保持在原分类位置）
               },

@@ -159,6 +159,11 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
       // 多规格菜品：先完成规格选择（F-W014）。
       showSpecSelectSheet(context, dish, onAdd: (sku) {
         ref.read(cartProvider(widget.tableCode).notifier).add(dish, sku);
+        // 记录本次规格：卡片步进器「+」按此规格直接加购（无记忆时再弹面板）。
+        ref.read(lastSkuByDishProvider.notifier).state = {
+          ...ref.read(lastSkuByDishProvider),
+          dish.id: sku.skuId,
+        };
         showToast(context, '已加入购物车');
       });
       return;
@@ -243,6 +248,7 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
                     padding: const EdgeInsets.all(12),
                     itemCount: results.length,
                     itemBuilder: (_, i) => DishCard(
+                      tableCode: widget.tableCode,
                       dish: results[i],
                       onAdd: () => _addDish(results[i]),
                       onOpenDetail: () => context
@@ -253,6 +259,7 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
                 _categoryOffsets = _computeOffsets(menu);
                 return _CategoryListView(
                   menu: menu,
+                  tableCode: widget.tableCode,
                   scrollController: _scrollController,
                   activeCategory: _activeCategory,
                   onCategoryTap: _tapCategory,
@@ -278,6 +285,7 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
 class _CategoryListView extends StatelessWidget {
   const _CategoryListView({
     required this.menu,
+    required this.tableCode,
     required this.scrollController,
     required this.activeCategory,
     required this.onCategoryTap,
@@ -286,6 +294,7 @@ class _CategoryListView extends StatelessWidget {
   });
 
   final MenuData menu;
+  final String tableCode;
   final ScrollController scrollController;
   final String activeCategory;
   final void Function(String categoryId) onCategoryTap;
@@ -361,6 +370,7 @@ class _CategoryListView extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: DishCard(
+            tableCode: tableCode,
             dish: dish,
             onAdd: () => onAdd(dish),
             onOpenDetail: () => onOpenDetail(dish.id),
