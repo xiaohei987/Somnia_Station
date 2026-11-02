@@ -13,6 +13,7 @@ import '../../features/order/order_models.dart';
 import '../../features/service_call/service_call.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
+import '../../features/session/tables.dart';
 import 'menu_page.dart';
 import 'scan_guide_page.dart';
 
@@ -35,9 +36,12 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   void _select(int index) {
     final code = widget.tableCode;
-    // 切到订单 Tab 时刷新列表（覆盖刚提交的新单）。
+    // 切到订单 Tab 时刷新列表（覆盖刚提交的新单）；餐桌号 Tab 刷新占用状态。
     if (code != null && index == 2) {
       ref.invalidate(orderListProvider(code));
+    }
+    if (index == 1) {
+      ref.invalidate(tablesProvider);
     }
     setState(() => _index = index);
   }
@@ -80,7 +84,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
-/// 餐桌号 Tab：桌台与门店信息、会话状态、呼叫服务、去点单 / 重新扫码。
+/// 餐桌号 Tab：桌台与门店信息、会话状态、呼叫服务、桌台选择（有人/没人）。
 class TableInfoTab extends ConsumerWidget {
   const TableInfoTab({super.key, required this.tableCode, required this.onGoOrder});
 
@@ -90,7 +94,21 @@ class TableInfoTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final code = tableCode;
-    if (code == null) return const _NoTablePrompt(hint: '扫码绑定桌台后，这里会显示你的餐桌信息');
+    if (code == null) {
+      // 未绑定桌台：直接提供选桌。
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('请选择餐桌',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          const Text('选择桌台后即可开始点餐；也可扫描桌台二维码进入',
+              style: TextStyle(fontSize: 13, color: Colors.grey)),
+          const SizedBox(height: 12),
+          const _TablePicker(tableCode: null),
+        ],
+      );
+    }
     return AsyncView<TableSession>(
       async: ref.watch(sessionProvider(code)),
       onRetry: () => ref.invalidate(sessionProvider(code)),
@@ -183,7 +201,136 @@ class TableInfoTab extends ConsumerWidget {
             icon: const Icon(Icons.qr_code_scanner, size: 18),
             label: const Text('重新扫码 / 换桌'),
           ),
+          const SizedBox(height: 8),
+          const Divider(),
+          const SizedBox(height: 8),
+          _TablePicker(tableCode: code),
         ],
+      ),
+    );
+  }
+}
+
+/// 桌台选择网格（选桌需求，2026-11-02）：显示每桌 有人/没人；
+/// 空闲桌可点选进入，有人桌置灰不可选，当前桌高亮标注。
+class _TablePicker extends ConsumerWidget {
+  const _TablePicker({required this.tableCode});
+
+  /// 当前绑定的桌台（用于高亮；null 表示尚未绑定）。
+  final String? tableCode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(tablesProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text('选择餐桌',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const Spacer(),
+            IconButton(
+              tooltip: '刷新桌台状态',
+              icon: const Icon(Icons.refresh, size: 20),
+              onPressed: () => ref.invalidate(tablesProvider),
+            ),
+          ],
+        ),
+        AsyncView<List<TableSummary>>(
+          async: async,
+          onRetry: () => ref.invalidate(tablesProvider),
+          data: (tables) => Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final table in tables)
+                _TableTile(
+                  table: table,
+                  isCurrent: table.code == tableCode,
+                  onTap: () {
+                    if (table.occupied) {
+                      showToast(context, '该桌正在用餐，请选择空闲桌台');
+                      return;
+                    }
+                    // 选桌进入：等价于扫该桌二维码（F-W001 深链）。
+                    context.go('/t/${table.code}');
+                  },
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text('灰色为正在用餐的桌台，点击空闲桌台即可入座点餐',
+            style: TextStyle(fontSize: 11, color: Colors.grey)),
+      ],
+    );
+  }
+}
+
+class _TableTile extends StatelessWidget {
+  const _TableTile({
+    required this.table,
+    required this.isCurrent,
+    required this.onTap,
+  });
+
+  final TableSummary table;
+  final bool isCurrent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final occupied = table.occupied;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 78,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: occupied ? Colors.grey.shade200 : Colors.green.shade50,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isCurrent
+                ? Colors.deepOrange
+                : (occupied ? Colors.grey.shade300 : Colors.green.shade200),
+            width: isCurrent ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          children: [
+            Text(table.name,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: occupied ? Colors.grey : Colors.black87,
+                )),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: occupied ? Colors.grey : Colors.green,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  isCurrent ? '当前' : (occupied ? '有人' : '空闲'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isCurrent
+                        ? Colors.deepOrange
+                        : (occupied ? Colors.grey : Colors.green),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

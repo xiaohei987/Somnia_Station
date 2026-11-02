@@ -2,6 +2,54 @@
 
 > 来源：[接口草案 §3.2](../../../../docs/prd/prd-api-draft.md)。顾客端仅使用「角色 = 顾客」接口；桌台管理类接口（`/merchant/tables`）属商家端，见接口草案，不在本文档范围。
 
+## 接口：获取桌台列表（选桌）
+
+| 方法 | GET | 路径 | /api/v1/tables | 鉴权 | 无（门店公开） | 状态 | 草案（2026-11-02 新增） |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
+### 描述
+
+返回本门店可选桌台及占用状态，供顾客端「选餐桌」功能展示（有人/没人）。门店级公开信息，建立会话前即可调用（主页 / 餐桌号 Tab）。对应顾客端选桌需求（2026-11-02，见 changes.md）。
+
+### 请求
+
+无参数。
+
+### 响应
+
+`data` 字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| tables | array | 桌台列表 |
+| tables[].code | string | 桌台编码（选桌进入即 `/t/{code}`，等价扫该桌二维码） |
+| tables[].id | string | 桌台 ID |
+| tables[].name | string | 桌台名（如「3号桌」） |
+| tables[].status | string | `idle` 空闲 / `dining` 有人用餐（占用语义由服务端定义，如存在进行中的堂食订单） |
+
+```json
+{
+  "tables": [
+    { "code": "t-01", "id": "t01", "name": "1号桌", "status": "idle" },
+    { "code": "t-02", "id": "t02", "name": "2号桌", "status": "dining" }
+  ]
+}
+```
+
+### 错误码
+
+| code | 场景 |
+| --- | --- |
+| 500x | 服务器内部错误 |
+
+### 变更记录
+
+| 日期 | 变更 | 提出人 |
+| --- | --- | --- |
+| 2026-11-02 | 新增接口：选桌需求（餐桌号页可选餐桌并显示占用状态） | xiaohei987（用户需求）+ ZCode（代拟） |
+
+---
+
 ## 接口：获取桌台与门店信息
 
 | 方法 | GET | 路径 | /api/v1/tables/{tableCode} | 鉴权 | 顾客（tableToken） | 状态 | 草案 |
@@ -29,7 +77,7 @@
 | --- | --- | --- |
 | table.id | string | 桌台 ID |
 | table.name | string | 桌台名 |
-| table.status | string | 桌台状态：`idle` 空闲 / `dining` 就餐中（是否对顾客暴露待评审，建议 v1 不返回） |
+| table.status | string | 桌台状态：`idle` 空闲 / `dining` 就餐中（占用语义已随 2026-11-02 选桌需求对顾客暴露，列表接口见上文） |
 | store.name | string | 门店名 |
 | store.announcement | string | 门店公告 |
 | store.open | boolean | 是否营业中 |

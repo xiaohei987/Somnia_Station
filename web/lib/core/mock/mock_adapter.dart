@@ -19,11 +19,20 @@ class MockAdapter implements HttpClientAdapter {
   MockAdapter._();
 
   static final MockAdapter _instance = MockAdapter._();
-  final Map<String, Map<String, dynamic>> _tables = {
-    't-a1b2c3': _store(open: true),
-    't-closed': _store(open: false),
-    't-expired': _store(open: true),
+
+  // ---------- 桌台注册表（选桌需求，2026-11-02） ----------
+  // 可选桌台 t-01 ~ t-08；演示专用码：t-a1b2c3（正常）/ t-closed（未营业）/
+  // t-expired（会话失效演示）/ t-stopped（停用，不在注册表，session 时特判）。
+  static const Map<String, String> _tableNames = {
+    't-01': '1号桌', 't-02': '2号桌', 't-03': '3号桌', 't-04': '4号桌',
+    't-05': '5号桌', 't-06': '6号桌', 't-07': '7号桌', 't-08': '8号桌',
+    't-a1b2c3': '3号桌', 't-closed': '9号桌', 't-expired': '4号桌',
   };
+  static const List<String> _selectableTables = [
+    't-01', 't-02', 't-03', 't-04', 't-05', 't-06', 't-07', 't-08',
+  ];
+  // 初始即有人用餐的桌台（演示静态占用；动态占用由订单推导）。
+  static const Set<String> _baseOccupied = {'t-02', 't-05', 't-07'};
 
   int _sessionSeq = 0;
   final Map<String, String> _tokenToTable = {};
@@ -33,10 +42,10 @@ class MockAdapter implements HttpClientAdapter {
   final Map<String, int> _lastCallAt = {};
   final Map<String, _MockOrder> _orders = {};
 
-  static Map<String, dynamic> _store({required bool open}) => {
+  Map<String, dynamic> _storeOf(String code) => {
         'name': 'XX 烧烤',
         'announcement': '今日推荐：香菜牛肉 / 掌中宝 / 烤韭菜；本店支持线下收款',
-        'open': open,
+        'open': code != 't-closed',
       };
 
   // ---------- HttpClientAdapter ----------
@@ -70,6 +79,10 @@ class MockAdapter implements HttpClientAdapter {
     RequestOptions options,
   ) async {
     if (method == 'POST' && path == '/api/v1/sessions') return _session(options);
+    if (method == 'GET' && path == '/api/v1/tables') {
+      // 桌台列表（选桌）：门店公开信息，不要求会话。
+      return {'tables': _tableList()};
+    }
     if (method == 'GET' && path.startsWith('/api/v1/tables/')) {
       _requireToken(options);
       return _table(path.split('/').last);
@@ -105,9 +118,8 @@ class MockAdapter implements HttpClientAdapter {
   Map<String, dynamic> _session(RequestOptions options) {
     final body = _decode(options);
     final code = body['tableCode'] as String? ?? '';
-    final store = _tables[code];
     if (code == 't-stopped') throw _MockError(1003, '桌台已停用');
-    if (store == null) throw _MockError(4040, '桌台码无效');
+    if (!_tableNames.containsKey(code)) throw _MockError(4040, '桌台码无效');
 
     _sessionSeq++;
     final table = _tableRow(code);
@@ -121,20 +133,19 @@ class MockAdapter implements HttpClientAdapter {
     return {
       'tableToken': token,
       'table': table,
-      'store': store,
+      'store': _storeOf(code),
     };
   }
 
   Map<String, dynamic> _table(String code) {
-    final store = _tables[code];
     if (code == 't-stopped') throw _MockError(1003, '桌台已停用');
-    if (store == null) throw _MockError(4040, '桌台码无效');
-    return {'table': _tableRow(code), 'store': store};
+    if (!_tableNames.containsKey(code)) throw _MockError(4040, '桌台码无效');
+    return {'table': _tableRow(code), 'store': _storeOf(code)};
   }
 
   Map<String, dynamic> _tableRow(String code) => {
-        'id': code.replaceAll('t-', 't0'),
-        'name': code == 't-closed' ? '2号桌' : '3号桌',
+        'id': code.replaceAll('-', ''),
+        'name': _tableNames[code] ?? code,
       };
 
   // ---------- 下单（F-W008 / F-W014 / F-W015） ----------
@@ -214,17 +225,10 @@ class MockAdapter implements HttpClientAdapter {
     _tableCodeOf(token);
     final order = _orders[orderId];
     if (order == null) throw _MockError(4040, '订单不存在');
-    final elapsed = DateTime.now().difference(order.createdAt);
-    var status = 'pending_accept';
-    String? rejectReason;
-    if (order.reject && elapsed > const Duration(seconds: 6)) {
-      status = 'cancelled';
-      rejectReason = '菜品临时缺货，已为您拒单，欢迎重新下单';
-    } else if (elapsed > const Duration(seconds: 20)) {
-      status = 'completed';
-    } else if (elapsed > const Duration(seconds: 8)) {
-      status = 'cooking';
-    }
+    final status = _statusOf(order);
+    final rejectReason = status == 'cancelled'
+        ? '菜品临时缺货，已为您拒单，欢迎重新下单'
+        : null;
 
     return {
       'orderId': order.orderId,
@@ -239,6 +243,38 @@ class MockAdapter implements HttpClientAdapter {
       'updatedAt': DateTime.now().toUtc().toIso8601String(),
     };
   }
+
+  /// 订单状态推进（时间驱动）：拒单备注 6s → cancelled；20s → completed；
+  /// 8s → cooking；否则 pending_accept。
+  String _statusOf(_MockOrder order) {
+    final elapsed = DateTime.now().difference(order.createdAt);
+    if (order.reject && elapsed > const Duration(seconds: 6)) return 'cancelled';
+    if (elapsed > const Duration(seconds: 20)) return 'completed';
+    if (elapsed > const Duration(seconds: 8)) return 'cooking';
+    return 'pending_accept';
+  }
+
+  bool _isTerminal(String status) => status == 'completed' || status == 'cancelled';
+
+  // ---------- 桌台列表（选桌，2026-11-02 需求） ----------
+
+  /// 有人 = 静态演示占用 ∨ 该桌存在进行中的堂食单（非终态）。
+  bool _isOccupied(String code) =>
+      _baseOccupied.contains(code) ||
+      _orders.values.any((o) =>
+          o.tableCode == code &&
+          o.diningType != 'takeaway' &&
+          !_isTerminal(_statusOf(o)));
+
+  List<Map<String, dynamic>> _tableList() => [
+        for (final code in _selectableTables)
+          {
+            'code': code,
+            'id': code.replaceAll('-', ''),
+            'name': _tableNames[code],
+            'status': _isOccupied(code) ? 'dining' : 'idle',
+          },
+      ];
 
   // ---------- 呼叫服务（F-W013） ----------
 

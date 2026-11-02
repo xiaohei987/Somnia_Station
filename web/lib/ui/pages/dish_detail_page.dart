@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/money.dart';
 import '../../core/widgets/async_view.dart';
@@ -39,6 +40,7 @@ class DishDetailPage extends ConsumerWidget {
               );
             }
             return _DetailScaffold(
+              tableCode: tableCode,
               dish: dish,
               onAdd: (sku) {
                 ref.read(cartProvider(tableCode).notifier).add(dish, sku);
@@ -56,11 +58,13 @@ class DishDetailPage extends ConsumerWidget {
 
 class _DetailScaffold extends StatelessWidget {
   const _DetailScaffold({
+    required this.tableCode,
     required this.dish,
     required this.onAdd,
     required this.onSoldoutTap,
   });
 
+  final String tableCode;
   final Dish dish;
   final void Function(Sku? sku) onAdd;
   final VoidCallback onSoldoutTap;
@@ -69,7 +73,15 @@ class _DetailScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final soldout = dish.isSoldout;
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: '主页',
+            icon: const Icon(Icons.home_outlined),
+            onPressed: () => context.go('/t/$tableCode'),
+          ),
+        ],
+      ),
       body: ListView(
         children: [
           AspectRatio(

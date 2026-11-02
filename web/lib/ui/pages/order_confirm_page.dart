@@ -80,7 +80,16 @@ class _ConfirmBody extends ConsumerWidget {
     final blocked = !session.storeOpen || cart.hasSoldOut;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('确认订单')),
+      appBar: AppBar(
+        title: const Text('确认订单'),
+        actions: [
+          IconButton(
+            tooltip: '主页',
+            icon: const Icon(Icons.home_outlined),
+            onPressed: () => context.go('/t/$tableCode'),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [

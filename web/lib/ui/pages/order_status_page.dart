@@ -57,7 +57,16 @@ class _OrderStatusPageState extends ConsumerState<OrderStatusPage> {
         final poller = ref.watch(orderPollerProvider(widget.orderId));
         final config = ref.watch(appConfigProvider);
         return Scaffold(
-          appBar: AppBar(title: const Text('订单进度')),
+          appBar: AppBar(
+            title: const Text('订单进度'),
+            actions: [
+              IconButton(
+                tooltip: '主页',
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go('/t/${widget.tableCode}'),
+              ),
+            ],
+          ),
           floatingActionButton:
               config.enableCallService ? CallServiceButton(tableCode: widget.tableCode) : null,
           body: ListenableBuilder(
