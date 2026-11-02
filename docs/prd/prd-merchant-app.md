@@ -7,7 +7,7 @@
 | 编写日期 | 2026-11-01 |
 | 上游文档 | `docs/prd/prd-overview.md`（总体 PRD，请先阅读） |
 | 技术形态 | Flutter App（Android 优先，iOS 随后），面向店员与店长 |
-| 变更登记 | `app/docs/spec/changes.md` |
+| 变更登记 | `app/docs/spec/changes/` |
 
 ## 1. 概述
 

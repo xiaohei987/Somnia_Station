@@ -13,7 +13,7 @@
 
 顾客一键呼叫服务员或请求结账（`type = checkout`）。桌台由 `tableToken` 绑定；服务端做**冷却校验**（默认 1 分钟内同桌台同类呼叫仅允许一次，前端倒计时同步拦截，见 [F-W013](../features/f-w013-call-service.md)）。呼叫成功后商家端收到提醒（商家端 US-M008）。
 
-调用时机：① 呼叫服务员（加水 / 拿餐具等，`type` 缺省）；② 订单页点击「结账」请求商家前来收款（`type: "checkout"`，2026-11-02 需求，见 changes.md）。
+调用时机：① 呼叫服务员（加水 / 拿餐具等，`type` 缺省）；② 订单页点击「结账」请求商家前来收款（`type: "checkout"`，2026-11-02 需求，见 [changes/README.md](../changes/README.md)）。
 
 ### 请求
 
