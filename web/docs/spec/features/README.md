@@ -4,15 +4,30 @@
 
 ## 来源与当前状态
 
-- 上游：[顾客端 PRD](../../../docs/prd/prd-web-client.md)（总体背景见 [总体 PRD](../../../docs/prd/prd-overview.md)）
-- 当前状态：**待拆解** —— PRD 评审通过后，按 FR-W01 ~ FR-W13 逐条拆解为功能文档
-- 拆解完成后在本页登记索引
+- 上游：[顾客端 PRD](../../../../docs/prd/prd-web-client.md)（总体背景见 [总体 PRD](../../../../docs/prd/prd-overview.md)）
+- 当前状态：**已拆解（基于 PRD v0.2，2026-11-01）** —— FR-W01 ~ FR-W15 已逐条拆解（F-W014 多规格为 M1、F-W015 打包自取为 M2），状态均为「草案」，待团队评审确认
+- 评审通过后各文档状态改为「已确认」；总体 PRD Q1（支付）等开放问题拍板后增量更新对应文档
+- PRD v0.2（多规格 / 打包自取）已于 2026-11-01 合并（原 `docs/multi-spec-takeaway` 分支），F-W014 / F-W015 已增量拆解并同步受影响文档
 
 ## 功能文档索引
 
 | 编号 | 功能 | 文档 | 状态 |
 | --- | --- | --- | --- |
-| （示例）F-W001 | 扫码进入点餐页 | `f-w001-scan-enter.md`（待创建） | 未开始 |
+| F-W001 | 扫码进入点餐页 | [f-w001-scan-enter.md](f-w001-scan-enter.md) | 草案 |
+| F-W002 | 菜单分类展示与联动 | [f-w002-menu-categories.md](f-w002-menu-categories.md) | 草案 |
+| F-W003 | 菜品卡片展示与售罄置灰 | [f-w003-dish-card.md](f-w003-dish-card.md) | 草案 |
+| F-W004 | 菜单搜索 | [f-w004-menu-search.md](f-w004-menu-search.md) | 草案 |
+| F-W005 | 菜品详情 | [f-w005-dish-detail.md](f-w005-dish-detail.md) | 草案 |
+| F-W006 | 购物车管理 | [f-w006-cart.md](f-w006-cart.md) | 草案 |
+| F-W007 | 下单确认页 | [f-w007-order-confirm.md](f-w007-order-confirm.md) | 草案 |
+| F-W008 | 提交订单 | [f-w008-order-submit.md](f-w008-order-submit.md) | 草案 |
+| F-W009 | 订单状态页（轮询刷新） | [f-w009-order-status.md](f-w009-order-status.md) | 草案 |
+| F-W010 | 加菜（再点一些） | [f-w010-reorder.md](f-w010-reorder.md) | 草案 |
+| F-W011 | 支付指引（MVP 线下收款） | [f-w011-payment-guide.md](f-w011-payment-guide.md) | 草案 |
+| F-W012 | 网络异常统一提示与重试 | [f-w012-network-error.md](f-w012-network-error.md) | 草案 |
+| F-W013 | 呼叫服务（P1 / M2） | [f-w013-call-service.md](f-w013-call-service.md) | 草案 |
+| F-W014 | 菜品规格选择（多规格，M1） | [f-w014-dish-specs.md](f-w014-dish-specs.md) | 草案 |
+| F-W015 | 打包自取下单（M2） | [f-w015-takeaway.md](f-w015-takeaway.md) | 草案 |
 
 ## 功能文档模板
 

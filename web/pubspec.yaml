@@ -1,0 +1,29 @@
+name: somnia_station_web
+description: Somnia Station 顾客端 Web（堂食扫码点餐，Flutter Web）。
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  # 技术栈遵循 ADR-0001：Riverpod / go_router / dio / shared_preferences
+  flutter_riverpod: ^2.6.1
+  go_router: ^14.6.2
+  dio: ^5.7.0
+  shared_preferences: ^2.3.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  fake_async: ^1.3.1
+
+flutter:
+  uses-material-design: true
