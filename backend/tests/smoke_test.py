@@ -11,6 +11,10 @@ import urllib.request
 from typing import Any, Dict, Optional, Tuple
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000").rstrip("/")
+# 仅允许 http/https 目标，避免误将本地文件等 scheme 当作服务端点
+if not BASE.startswith(("http://", "https://")):
+    print("目标必须以 http:// 或 https:// 开头，例如：python tests/smoke_test.py http://127.0.0.1:8000")
+    sys.exit(2)
 API = BASE + "/api/v1"
 PASSED = []
 FAILED = []

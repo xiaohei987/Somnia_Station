@@ -12,10 +12,11 @@ import json
 import logging
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
-import urllib.request
+from http.client import HTTPConnection
 import webbrowser
 from pathlib import Path
 
@@ -67,12 +68,19 @@ def _port_free(port: int) -> bool:
 
 
 def _our_instance(port: int) -> bool:
+    if not (1 <= port <= 65535):
+        return False
+    # 目标固定为本机回环地址，port 为纯整数，不存在 SSRF 面
+    conn = HTTPConnection("127.0.0.1", port, timeout=1.2)
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/api/v1/health" % port, timeout=1.2) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-            return payload.get("code") == 0
+        conn.request("GET", "/api/v1/health")
+        response = conn.getresponse()
+        payload = json.loads(response.read().decode("utf-8"))
+        return payload.get("code") == 0
     except Exception:
         return False
+    finally:
+        conn.close()
 
 
 def _open_browser(port: int) -> None:
@@ -88,8 +96,13 @@ def _stop() -> int:
         pid = int(PID_FILE.read_text(encoding="utf-8").strip() or "0")
     except (ValueError, OSError):
         pid = 0
-    if pid:
-        os.system('taskkill /PID %d /F >nul 2>&1' % pid)
+    if pid and 1 <= pid <= 4194304:
+        # 列表参数不经 shell 解释，消除命令注入面（taskkill 仅在本机执行）
+        try:
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        except OSError:
+            pass
     try:
         PID_FILE.unlink()
     except OSError:
@@ -119,6 +132,9 @@ def main() -> int:
         except (IndexError, ValueError):
             requested = 8000
     requested = int(os.environ.get("SOMNIA_PORT", requested))
+    if not (1 <= requested <= 65535):
+        print("[init] 端口 %d 无效，改用默认 8000" % requested)
+        requested = 8000
 
     _setup_logging()
 
