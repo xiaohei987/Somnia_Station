@@ -1,4 +1,4 @@
-# Somnia Station · 后端（backend/）
+# Somnia Station · 后端（app/backend/）
 
 堂食扫码点餐系统的服务端。**已完成 MVP 并跑通两端全流程**：顾客扫码点餐 → 商家接单出餐 → 统计沉淀。
 
@@ -26,7 +26,7 @@ python run.py                            # 默认 0.0.0.0:8000，自动建库 + 
 
 ### 不想装 Python？用安装包（推荐给门店）
 
-`backend/release/` 里是两个打包好的产物，目标电脑**零依赖**：
+`app/backend/release/` 里是两个打包好的产物，目标电脑**零依赖**：
 
 | 文件 | 用途 |
 | --- | --- |
@@ -84,7 +84,7 @@ python run.py                            # 默认 0.0.0.0:8000，自动建库 + 
 ## 4. 目录结构
 
 ```
-backend/
+app/backend/
 ├── run.py                  # 启动脚本（打印手机访问地址）
 ├── requirements.txt
 ├── somnia/

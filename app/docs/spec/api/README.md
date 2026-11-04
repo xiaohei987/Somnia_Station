@@ -2,7 +2,7 @@
 
 ## 当前状态：正式接口已可用
 
-正式接口文档（与后端实现同步）：[`backend/docs/spec/api/`](../../../../backend/docs/spec/api/README.md)，在线可交互：`http://<host>:8000/api/docs`。
+正式接口文档（与后端实现同步）：[`app/backend/docs/spec/api/`](../../../../app/backend/docs/spec/api/README.md)，在线可交互：`http://<host>:8000/api/docs`。
 
 历史草案：[docs/prd/prd-api-draft.md](../../../../docs/prd/prd-api-draft.md)（已被正式文档覆盖）。
 
@@ -12,10 +12,10 @@
 
 | 模块 | 正式文档 | 状态 |
 | --- | --- | --- |
-| 登录与登录态 | [`backend/docs/spec/api/auth.md`](../../../../backend/docs/spec/api/auth.md) | 已实现 |
-| 订单列表/详情/接单/拒单/完成/事件轮询 | [`backend/docs/spec/api/orders.md`](../../../../backend/docs/spec/api/orders.md) | 已实现 |
-| 门店设置/桌台/二维码/菜品/分类/上传/呼叫 | [`backend/docs/spec/api/merchant.md`](../../../../backend/docs/spec/api/merchant.md) | 已实现 |
-| 营业统计 | [`backend/docs/spec/api/stats.md`](../../../../backend/docs/spec/api/stats.md) | 已实现 |
+| 登录与登录态 | [`app/backend/docs/spec/api/auth.md`](../../../../app/backend/docs/spec/api/auth.md) | 已实现 |
+| 订单列表/详情/接单/拒单/完成/事件轮询 | [`app/backend/docs/spec/api/orders.md`](../../../../app/backend/docs/spec/api/orders.md) | 已实现 |
+| 门店设置/桌台/二维码/菜品/分类/上传/呼叫 | [`app/backend/docs/spec/api/merchant.md`](../../../../app/backend/docs/spec/api/merchant.md) | 已实现 |
+| 营业统计 | [`app/backend/docs/spec/api/stats.md`](../../../../app/backend/docs/spec/api/stats.md) | 已实现 |
 
 > 本端如需二次拆解（一模块一文档 + Flutter 侧 dio 封装约定、错误码映射表），按下方模板在本目录创建，勿复制事实到两处。
 

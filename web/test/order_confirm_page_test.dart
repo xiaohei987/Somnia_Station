@@ -106,4 +106,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('就餐人数'), findsNothing); // 打包单不要求人数
   });
+
+  testWidgets('备注前端限流 200 字，超出部分不进入输入（F-W007）', (tester) async {
+    await _pumpConfirm(tester, lines: [_line('d1')]);
+
+    final noteField = find.byType(TextField).last; // 备注输入框（人数在前）
+    final over250 = '长' * 250;
+    await tester.enterText(noteField, over250);
+    await tester.pumpAndSettle();
+
+    // maxLength=200：实际保留 200 字（前端限流生效）。
+    final controller =
+        tester.widget<TextField>(noteField).controller!;
+    expect(controller.text.length, 200);
+  });
+
+  testWidgets('M1 口径（FLAG_TAKEAWAY=false）：不渲染用餐方式选择（F-W015）', (tester) async {
+    final m1Config = AppConfig(
+      baseUrl: '',
+      pollInterval: const Duration(seconds: 5),
+      enableTakeaway: false,
+      enableCallService: false,
+    );
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await LocalStore(prefs).writeCart('t1', [_line('d1')], DateTime.now());
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        appConfigProvider.overrideWithValue(m1Config),
+        sessionProvider
+            .overrideWith(() => _FixedSession(_session())),
+      ],
+      child: const MaterialApp(home: OrderConfirmPage(tableCode: 't1')),
+    ));
+    await tester.pumpAndSettle();
+
+    // M1 不出现「堂食 / 打包自取」字样，避免顾客误选不可用能力。
+    expect(find.text('堂食'), findsNothing);
+    expect(find.text('打包自取'), findsNothing);
+    expect(find.text('就餐人数'), findsOneWidget); // 堂食流程照常
+  });
+
+  testWidgets('多规格明细：展示规格文本，金额按规格价计算（F-W007/F-W014）', (tester) async {
+    final specLine = CartLine(
+      dishId: 'd1',
+      skuId: 'd1-mid-large',
+      dishName: '水煮鱼',
+      specNames: const ['中辣', '大份'],
+      unitPrice: 6300,
+      quantity: 2,
+      soldOut: false,
+    );
+    await _pumpConfirm(tester, lines: [specLine]);
+
+    expect(find.text('水煮鱼（中辣 / 大份）'), findsOneWidget); // 规格文本
+    expect(find.text('¥126'), findsNWidgets(2)); // 小计与合计一致（6300×2）
+    expect(find.text('共 2 份'), findsOneWidget);
+  });
 }

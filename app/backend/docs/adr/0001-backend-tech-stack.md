@@ -3,7 +3,7 @@
 | 状态 | Accepted（MVP 已按此落地，团队评审如有异议走新 ADR 推翻） |
 | --- | --- |
 | 日期 | 2026-11-01 |
-| 范围 | `backend/`（全部接口、数据模型、部署方式） |
+| 范围 | `app/backend/`（全部接口、数据模型、部署方式） |
 | 上游 | 总体 PRD Q1 / Q3 / Q4 / Q5 / Q7；商家端 PRD FR-M01~M16；顾客端 PRD FR-W01~W13；《接口草案》 |
 
 ## 背景
@@ -60,7 +60,7 @@ PRD 定稿在《接口草案》层面，后端选型（Q5）与提醒机制（Q4
 
 **单进程 uvicorn + 同进程托管两个 H5**（顾客端 `/t/*`、商家工作台 `/m/`）。
 
-- 一台门店电脑（Windows 也行）`python run.py` 即营业；数据在 `backend/data/`；
+- 一台门店电脑（Windows 也行）`python run.py` 即营业；数据在 `app/backend/data/`；
 - 手机通过局域网 IP 访问，无需域名、无需证书；公网化时前置 Nginx + HTTPS 即可（API 与静态资源同为同源，无跨域问题）；
 - 未来 Flutter Web/App 上线时，H5 可整体下线或保留为"无 App 兜底"，接口层不动。
 
@@ -76,7 +76,7 @@ PRD 定稿在《接口草案》层面，后端选型（Q5）与提醒机制（Q4
 
 ## 决策
 
-按以上 D1~D7 落地，代码见 `backend/somnia/`，正式接口文档见 `backend/docs/spec/api/`。
+按以上 D1~D7 落地，代码见 `app/backend/somnia/`，正式接口文档见 `app/backend/docs/spec/api/`。
 
 ## 后果
 

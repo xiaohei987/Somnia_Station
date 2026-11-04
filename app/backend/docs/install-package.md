@@ -1,6 +1,6 @@
 # 安装包使用说明
 
-`backend/release/` 下三个产物，按端选：
+`app/backend/release/` 下三个产物，按端选：
 
 | 文件 | 大小 | 适用场景 |
 | --- | --- | --- |
@@ -130,10 +130,10 @@ SomniaStation-Setup-0.1.0.exe /silent /uninstall /keep-data=false
 
 ## 七、APK 是怎么做出来的（可复现）
 
-- 源码：`backend/mobile/`（`app/src/com/somnia/station/MainActivity.java` + `AndroidManifest.xml` + 图标资源）
-- 构建：`bash backend/mobile/build_apk.sh`，**不依赖 Gradle** —— 用 build-tools 的 `aapt2 → javac → d8 → zipalign → apksigner` 手工链路出包
+- 源码：`app/backend/mobile/`（`app/src/com/somnia/station/MainActivity.java` + `AndroidManifest.xml` + 图标资源）
+- 构建：`bash app/backend/mobile/build_apk.sh`，**不依赖 Gradle** —— 用 build-tools 的 `aapt2 → javac → d8 → zipalign → apksigner` 手工链路出包
 - 依赖：JDK 17 + Android SDK 的 `build-tools` 与 `platforms/android-34`，工具链根目录用环境变量 `SOMNIA_ANDROID_TOOLCHAIN` 指定
-- 签名：`backend/mobile/app/somnia-release.jks`（自签名，口令 `somnia123456`）；正式对外分发请换成自己的密钥库并备份
+- 签名：`app/backend/mobile/app/somnia-release.jks`（自签名，口令 `somnia123456`）；正式对外分发请换成自己的密钥库并备份
 
 包信息：`com.somnia.station` · versionName `1.0.0` · minSdk 21（Android 5.0+）· targetSdk 34 · ≈41 KB。
 SHA256：`f454fa28961e4ee086889c82270541fcadcbc4ef6478222106f91293eaf0dc9f`
@@ -152,4 +152,4 @@ SHA256：`f454fa28961e4ee086889c82270541fcadcbc4ef6478222106f91293eaf0dc9f`
 | 接单写入后端 | ✅ 点「确定」后后端订单 `pending_accept → cooking`（制作中 3→4） |
 | 页签切换 / 自动刷新 | ✅ 订单 ↔ 菜品切换正常，列表随轮询更新 |
 
-截图：`backend/docs/screenshots/16-apk-setup.png` … `20-apk-dishes.png`。
+截图：`app/backend/docs/screenshots/16-apk-setup.png` … `20-apk-dishes.png`。

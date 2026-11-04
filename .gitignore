@@ -30,16 +30,19 @@ build/
 .env.*
 *.key
 
-# ===== 后端运行期产物（backend/） =====
+# ===== 后端运行期产物（app/backend/） =====
 __pycache__/
 *.py[cod]
 .venv/
 venv/
-backend/data/
-!backend/data/.gitkeep
-backend/docs/screenshots/*.tmp
+app/backend/data/
+!app/backend/data/.gitkeep
+app/backend/docs/screenshots/*.tmp
 .pytest_cache/
 
+# ===== 本地辅助脚本 =====
+start_web.bat
+
 # ===== 打包产物 =====
-backend/build/
-backend/release/*.exe.tmp
+app/backend/build/
+app/backend/release/*.exe.tmp

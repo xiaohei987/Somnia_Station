@@ -17,7 +17,7 @@
 ## 1. 环境准备（只需一次）
 
 1. 安装 Python 3.8 或更高版本（Windows 安装时勾选 **Add Python to PATH**）；
-2. 在 `backend/` 目录安装依赖：
+2. 在 `app/backend/` 目录安装依赖：
 
 ```bash
 cd backend
@@ -41,7 +41,7 @@ python run.py --port 8080     # 端口被占用时换一个
  商家工作台：    /m/                           （manager / manager123）
 ```
 
-首次启动会自动建库（`backend/data/somnia.db`）并写入演示门店、6 张桌台、18 道菜、两个账号。
+首次启动会自动建库（`app/backend/data/somnia.db`）并写入演示门店、6 张桌台、18 道菜、两个账号。
 
 ## 3. 手机怎么连上（重点）
 
@@ -121,7 +121,7 @@ macOS / Linux 一般无需操作（若开了 ufw：`sudo ufw allow 8000/tcp`）�
 
 | 操作 | 做法 |
 | --- | --- |
-| 备份 | 停服后复制 `backend/data/somnia.db`（WAL 模式请连 `-wal`、`-shm` 一起复制；或热备 `sqlite3 data/somnia.db ".backup data/backup-YYYYMMDD.db"`） |
+| 备份 | 停服后复制 `app/backend/data/somnia.db`（WAL 模式请连 `-wal`、`-shm` 一起复制；或热备 `sqlite3 data/somnia.db ".backup data/backup-YYYYMMDD.db"`） |
 | 恢复 | 停服 → 覆盖 `data/somnia.db`（并删除 `-wal/-shm`）→ 启动 |
 | 重置演示数据 | 停服 → 删除 `data/somnia.db*` → 启动（会重新 seed） |
 | 改端口/时区/会话时长 | 环境变量：`SOMNIA_PORT`、`SOMNIA_TZ_OFFSET_MINUTES`（默认 480）、`SOMNIA_TABLE_TTL_HOURS`、`SOMNIA_MERCHANT_TTL_HOURS` |
@@ -137,7 +137,7 @@ schtasks /create /tn "SomniaStation" /tr "\"C:\Python38\python.exe\" \"D:\点单
 
 更省事的做法：用 [NSSM](https://nssm.cc/) 注册成 Windows 服务（`nssm install SomniaStation <python.exe> <run.py 绝对路径>`），崩了自动拉起。
 
-**macOS/Linux**：用 `systemd` 或 `pm2`/`supervisord` 守护，`WorkingDirectory` 指向 `backend/`。
+**macOS/Linux**：用 `systemd` 或 `pm2`/`supervisord` 守护，`WorkingDirectory` 指向 `app/backend/`。
 
 ## 9. 常见故障排查
 

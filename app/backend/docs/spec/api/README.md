@@ -1,6 +1,6 @@
 # 后端 · 接口文档（Spec · API）
 
-> 状态：**已实现并与代码一致**（`backend/somnia`）。本目录是《[接口草案](../../../../docs/prd/prd-api-draft.md)》落地的正式版本；草案与本目录冲突时，**以本目录为准**，并走变更流程登记到 [`../changes.md`](../changes.md)。
+> 状态：**已实现并与代码一致**（`app/backend/somnia`）。本目录是《[接口草案](../../../../../docs/prd/prd-api-draft.md)》落地的正式版本；草案与本目录冲突时，**以本目录为准**，并走变更流程登记到 [`../changes.md`](../changes.md)。
 >
 > 在线可交互文档（随代码自动生成）：`http://<host>:8000/api/docs`，OpenAPI JSON：`/api/openapi.json`。
 

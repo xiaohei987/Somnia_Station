@@ -4,7 +4,7 @@
 
 ## 来源与当前状态
 
-- 上游：[商家端 PRD](../../../docs/prd/prd-merchant-app.md)（总体背景见 [总体 PRD](../../../docs/prd/prd-overview.md)）
+- 上游：[商家端 PRD](../../../../docs/prd/prd-merchant-app.md)（总体背景见 [总体 PRD](../../../../docs/prd/prd-overview.md)）
 - 当前状态：**待拆解** —— PRD 评审通过后，按 FR-M01 ~ FR-M16 逐条拆解为功能文档
 - 拆解完成后在本页登记索引
 

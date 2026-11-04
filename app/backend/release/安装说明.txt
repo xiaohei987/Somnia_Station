@@ -46,4 +46,4 @@ Somnia Station · 堂食扫码点餐系统
 3) 二维码里的地址必须是你手机能打开的地址：在工作台「桌台 → 二维码」里
    选局域网地址后「重新生成」再打印；用 127.0.0.1 生成的码手机一定打不开
 
-更多：backend/docs/install-package.md 、 backend/docs/deploy-on-phone.md
+更多：app/backend/docs/install-package.md 、 app/backend/docs/deploy-on-phone.md

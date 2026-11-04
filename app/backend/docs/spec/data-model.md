@@ -1,6 +1,6 @@
 # 后端数据模型（SQLite）
 
-物理实现：`backend/somnia/db.py`。所有表带 `store_id`，v1 只用一条门店记录（总体 PRD Q7：单店设计、模型预留多门店）。
+物理实现：`app/backend/somnia/db.py`。所有表带 `store_id`，v1 只用一条门店记录（总体 PRD Q7：单店设计、模型预留多门店）。
 
 设计约定：
 - 主键字符串（可读前缀：`s01` 门店、`st******` 员工、`tb********` 桌台、`c*****` 分类、`d******` 菜品、`o**********` 订单、`ts_` 桌台会话、`sc********` 呼叫）；
@@ -118,7 +118,7 @@ stores 1─┬─ staff            （登录与角色）
 
 - 订单与明细：永久保留（v1 无归档策略）；单店日单量数百，一年也就十几万行，SQLite 无压力；
 - 会话与事件：`table_sessions` 可定期清理过期行；`events` 保留最近 30 天（轮询用不到更早的）；
-- 备份：停服冷备直接复制 `backend/data/somnia.db`（WAL 模式请一并复制 `-wal`、`-shm`，或用 `sqlite3 somnia.db ".backup backup.db"` 热备）；
+- 备份：停服冷备直接复制 `app/backend/data/somnia.db`（WAL 模式请一并复制 `-wal`、`-shm`，或用 `sqlite3 somnia.db ".backup backup.db"` 热备）；
 - 迁移到 MySQL/PostgreSQL：表结构已按兼容方式设计；需把 `status/role` 等文本列显式建索引，`payload_json` 保留 TEXT 即可。
 
 ## 常见改动的正确姿势
