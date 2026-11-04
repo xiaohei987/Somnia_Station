@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from typing import Optional
+import json
 
 from fastapi import APIRouter, Depends, Query
 
-from .. import db
+from .. import db, specs
 from ..deps import require_manager, require_merchant
 from ..errors import ApiError, E_NOT_FOUND, E_PARAM, ok
 from ..schemas import CategoryCreate, CategoryUpdate, DishCreate, DishStatus, DishUpdate
@@ -40,13 +41,19 @@ def create_dish(body: DishCreate, staff=Depends(require_merchant)):
     category = db.query_one("SELECT * FROM categories WHERE id=? AND store_id=?", (body.categoryId, staff["store_id"]))
     if not category:
         raise ApiError(E_NOT_FOUND, "分类不存在")
+    if (body.specs is None) != (body.skus is None):
+        raise ApiError(E_PARAM, "规格组与可售组合必须一起提交")
+    groups = [group.model_dump() for group in body.specs or []]
+    skus = [sku.model_dump() for sku in body.skus or []]
+    specs.validate(groups, skus, body.price)
     now = now_iso()
     dish_id = short_id("d", 6)
     db.execute(
         "INSERT INTO dishes (id, store_id, category_id, name, price_cents, image, description, status,"
-        " monthly_sales, sort, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?,?)",
+        " monthly_sales, sort, created_at, updated_at, specs_json, skus_json) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?)",
         (dish_id, staff["store_id"], body.categoryId, body.name.strip(), body.price, body.image or "",
-         body.description or "", body.status or "on", body.sort or 0, now, now),
+         body.description or "", body.status or "on", body.sort or 0, now, now,
+         json.dumps(groups, ensure_ascii=False), json.dumps(skus, ensure_ascii=False)),
     )
     return ok(dish_dto(db.query_one("SELECT * FROM dishes WHERE id=?", (dish_id,)), with_admin=True))
 
@@ -57,6 +64,22 @@ def update_dish(dish_id: str, body: DishUpdate, staff=Depends(require_merchant))
     if not dish:
         raise ApiError(E_NOT_FOUND, "菜品不存在")
     sets = {}
+    if (body.specs is None) != (body.skus is None):
+        raise ApiError(E_PARAM, "规格组与可售组合必须一起提交")
+    groups = [group.model_dump() for group in body.specs] if body.specs is not None else json.loads(dish['specs_json'])
+    skus = [sku.model_dump() for sku in body.skus] if body.skus is not None else json.loads(dish['skus_json'])
+    specs.validate(groups, skus, body.price if body.price is not None else dish['price_cents'])
+    old_groups = json.loads(dish['specs_json'])
+    old_skus = json.loads(dish['skus_json'])
+    configuration_changed = groups != old_groups or (body.price is not None and body.price != dish['price_cents'])
+    if configuration_changed and old_groups and ({s['skuId'] for s in old_skus} & {s['skuId'] for s in skus}):
+        raise ApiError(E_PARAM, '规格或价格变更时请为组合使用新编号')
+    old_options = {s['skuId']: set(s['optionIds']) for s in old_skus}
+    if any(s['skuId'] in old_options and old_options[s['skuId']] != set(s['optionIds']) for s in skus):
+        raise ApiError(E_PARAM, '规格组合变更时请使用新编号')
+    if body.specs is not None:
+        sets['specs_json'] = json.dumps(groups, ensure_ascii=False)
+        sets['skus_json'] = json.dumps(skus, ensure_ascii=False)
     if body.name is not None:
         sets["name"] = body.name.strip()
     if body.price is not None:

@@ -14,6 +14,7 @@ class Body(BaseModel):
 class SessionCreate(Body):
     tableCode: str = Field(min_length=1, max_length=64)
     deviceInfo: Optional[Dict[str, Any]] = None
+    previousToken: Optional[str] = Field(default=None, min_length=1, max_length=128)
 
 
 class MerchantLogin(Body):
@@ -24,14 +25,16 @@ class MerchantLogin(Body):
 # ---------- 订单 ----------
 class OrderItemIn(Body):
     dishId: str = Field(min_length=1, max_length=64)
+    skuId: Optional[str] = Field(default=None, min_length=1, max_length=128)
     quantity: int = Field(ge=1, le=99)
     note: Optional[str] = Field(default="", max_length=200)
 
 
 class OrderCreate(Body):
     items: List[OrderItemIn]
-    diners: int = Field(default=1, ge=1, le=50)
-    note: Optional[str] = Field(default="", max_length=300)
+    diningType: str = Field(default="dine_in", pattern="^(dine_in|takeaway)$")
+    diners: int = Field(default=1, ge=1, le=99)
+    note: Optional[str] = Field(default="", max_length=200)
     clientOrderNo: Optional[str] = Field(default="", max_length=64)
 
 
@@ -40,6 +43,24 @@ class RejectBody(Body):
 
 
 # ---------- 菜品 / 分类 ----------
+class SpecOption(Body):
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=60)
+    priceDelta: int = Field(default=0, ge=-10000000, le=10000000)
+
+
+class SpecGroup(Body):
+    groupId: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=60)
+    required: bool = True
+    options: List[SpecOption] = Field(min_length=1, max_length=50)
+
+
+class SkuConfig(Body):
+    skuId: str = Field(min_length=1, max_length=128)
+    optionIds: List[str] = Field(max_length=20)
+
+
 class DishCreate(Body):
     name: str = Field(min_length=1, max_length=60)
     price: int = Field(ge=0, le=10000000, description="单价，单位：分")
@@ -48,6 +69,8 @@ class DishCreate(Body):
     description: Optional[str] = Field(default="", max_length=500)
     status: Optional[str] = Field(default="on", pattern="^(on|off|soldout)$")
     sort: Optional[int] = Field(default=0, ge=0, le=9999)
+    specs: Optional[List[SpecGroup]] = Field(default=None, max_length=20)
+    skus: Optional[List[SkuConfig]] = Field(default=None, max_length=500)
 
 
 class DishUpdate(Body):
@@ -57,6 +80,8 @@ class DishUpdate(Body):
     image: Optional[str] = Field(default=None, max_length=500)
     description: Optional[str] = Field(default=None, max_length=500)
     sort: Optional[int] = Field(default=None, ge=0, le=9999)
+    specs: Optional[List[SpecGroup]] = Field(default=None, max_length=20)
+    skus: Optional[List[SkuConfig]] = Field(default=None, max_length=500)
 
 
 class DishStatus(Body):
@@ -91,7 +116,7 @@ class TableUpdate(Body):
 
 
 class StoreUpdate(Body):
-    name: Optional[str] = Field(default=None, max_length=60)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     announcement: Optional[str] = Field(default=None, max_length=200)
     openTime: Optional[str] = Field(default=None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
     closeTime: Optional[str] = Field(default=None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")

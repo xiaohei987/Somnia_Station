@@ -16,6 +16,8 @@
 
 | 日期 | 变更内容 | 原因 | 影响范围 | 提出人 |
 | --- | --- | --- | --- | --- |
+| 2026-11-04 | 呼叫服务对齐后端正式实现：请求 `type` → `kind`（`service` / `bill` / `water`，缺省 `service`），响应 `callId`→`id`、`type`→`kind` 并补 `status`/`note`/`resolvedAt`，冷却错误码 `1006`→`1007`（后端 `E_COOLDOWN`，HTTP 429）；mock 同步；补齐 F-W008 的 1003 桌台停用提交失败 → 提示并引导重新扫码；订单状态页「连续失败」提示文案与轮询行为对齐（自动轮询不再停止） | 前端契约与后端 `app/backend` 正式实现保持一致，消除草案漂移；F-W008 / F-W009 验收口径补全 | [service-call.md](../api/service-call.md)、api/README.md 错误码表、web/lib（mock / checkout / service_call / order_confirm_page / order_status_page）、F-W008 / F-W009 / F-W013 | ZCode（AI 代拟） |
+| 2026-11-04 | 会话续期请求增加 `previousToken`，保留原订单所属会话并校验桌台与吊销状态 | 支持 401 后无感恢复，防止重建后原订单不可访问 | 顾客会话接口、F-W001 / F-W009 / F-W012 | Codex |
 | 2026-11-01 | 初始化文档体系，创建本变更目录 | 仓库初始化 | 全部文档 | — |
 | 2026-11-01 | PRD v0.2：菜品多规格（辣度/份量，含差价）由非目标调整为 M1 需求，新增 US-W010 / FR-W14；打包自取（扫桌台码后在下单时选择）调整为 M2 需求，新增 US-W011 / FR-W15；更新非目标与开放问题 W-Q1 倾向 | 产品决策：两项能力进本版本 | prd-web-client.md、prd-overview.md、prd-api-draft.md | xiaoheiyaya |
 | 2026-11-01 | 顾客端功能文档拆解：基于 PRD v0.1 新增 F-W001 ~ F-W013 共 13 篇（状态草案），并登记索引 | 流程约定「PRD 定稿 → 拆解 spec」；FR-W01 ~ FR-W13 逐条拆解 | web/docs/spec/features/（13 篇 + README 索引） | ZCode（AI 代拟，待评审） |

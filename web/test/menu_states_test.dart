@@ -42,37 +42,18 @@ TableSession _session() => const TableSession(
       storeOpen: true,
     );
 
-MenuData _menu() => MenuData(
-      categories: [
-        MenuCategory(id: 'c01', name: '热菜', sort: 1, dishes: [
-          Dish(
-            id: 'd1001',
-            name: '水煮鱼',
-            price: 5800,
-            image: '',
-            description: '麻辣鲜香',
-            monthlySales: 321,
-            status: 'on',
-            specs: null,
-            skus: null,
-          ),
-        ]),
-        MenuCategory(id: 'c02', name: '凉菜', sort: 2, dishes: [
-          Dish(
-            id: 'd1008',
-            name: '酸梅汤',
-            price: 800,
-            image: '',
-            description: '',
-            monthlySales: 402,
-            status: 'soldout',
-            specs: null,
-            skus: null,
-          ),
-        ]),
+MenuData _menu() => MenuData.fromJson({
+      'categories': [
+        {'id': 'c01', 'name': '热菜', 'sort': 1, 'dishes': [
+          {'id': 'd1001', 'name': '水煮鱼', 'price': 5800, 'image': '',
+           'description': '麻辣鲜香', 'monthlySales': 321, 'status': 'on'},
+        ]},
+        {'id': 'c02', 'name': '凉菜', 'sort': 2, 'dishes': [
+          {'id': 'd1008', 'name': '酸梅汤', 'price': 800, 'image': '',
+           'description': '', 'monthlySales': 402, 'status': 'soldout'},
+        ]},
       ],
-      dishById: {},
-    );
+    });
 
 class _FixedSession extends SessionController {
   _FixedSession(this.value);

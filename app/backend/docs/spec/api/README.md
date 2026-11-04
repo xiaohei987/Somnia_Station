@@ -27,7 +27,7 @@
 | 商家（账号） | `POST /auth/merchant/login` → `accessToken` | `Authorization: Bearer <accessToken>` | 12 小时（可配 `SOMNIA_MERCHANT_TTL_HOURS`） |
 
 - 商家 token 内含 `role`：`manager`（店长）/ `staff`（店员）；**服务端校验**，店员调用店长接口返回 `4030`（FR-M15）。
-- 无法自定义 header 的场景（`<img src>`、`EventSource`）可用 `?token=<accessToken>` 查询参数替代，仅限读接口（二维码 PNG/SVG、SSE）。
+- 旧版读接口仍兼容查询参数 token；新客户端应使用 Authorization header，避免凭据进入 URL 和日志。商家会话续期及错误分类见 [认证契约](merchant-auth.md)。
 - 顾客 token 只能看/操作自己会话的订单（`4040`），跨桌不可见。
 
 ## 3. 错误码表
@@ -65,8 +65,10 @@
 | --- | --- | --- |
 | POST | `/sessions` | 顾客（扫码） |
 | POST | `/auth/merchant/login` | — |
+| POST | `/auth/merchant/refresh` | 续期凭据（请求体） |
 | GET | `/auth/merchant/me` | 商家 |
 | POST | `/auth/merchant/logout` | 商家 |
+| POST | `/auth/merchant/logout-session` | 续期凭据（请求体） |
 
 ### 4.3 菜单与桌台（顾客） → [menu.md](menu.md)
 

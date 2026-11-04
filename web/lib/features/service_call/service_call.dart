@@ -22,7 +22,9 @@ class ServiceCallController extends FamilyNotifier<ServiceCallState, String> {
 
   /// 呼叫成功返回冷却秒数；失败抛出原始异常（UI 提示原因，可重试）。
   Future<int> call() async {
-    final res = await ref.read(apiClientProvider).post<dynamic>('/api/v1/service-calls');
+    final res = await ref.read(apiClientProvider).post<dynamic>(
+      '/api/v1/service-calls', data: {'kind': 'service'},
+    );
     final data = (res.data as Map).cast<String, dynamic>();
     final seconds = (data['cooldownSeconds'] as num? ?? 60).toInt();
     state = ServiceCallState(

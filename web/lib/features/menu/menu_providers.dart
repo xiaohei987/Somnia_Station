@@ -31,9 +31,7 @@ class MenuDataController extends FamilyAsyncNotifier<MenuData, String> {
     final data = await ref.watch(menuRepositoryProvider).getMenu();
     // 菜单刷新后同步购物车内的售罄状态（F-W006 售罄联动）。
     Future.microtask(() {
-      if (ref.exists(cartProvider(tableCode))) {
-        ref.read(cartProvider(tableCode).notifier).syncWithMenu(data);
-      }
+      ref.read(cartProvider(tableCode).notifier).syncWithMenu(data);
     });
     return data;
   }

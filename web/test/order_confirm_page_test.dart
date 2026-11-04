@@ -161,7 +161,7 @@ void main() {
     await _pumpConfirm(tester, lines: [specLine]);
 
     expect(find.text('水煮鱼（中辣 / 大份）'), findsOneWidget); // 规格文本
-    expect(find.text('¥126'), findsNWidgets(2)); // 小计与合计一致（6300×2）
+    expect(find.text('¥126'), findsNWidgets(3)); // 小计、合计与底栏金额
     expect(find.text('共 2 份'), findsOneWidget);
   });
 }

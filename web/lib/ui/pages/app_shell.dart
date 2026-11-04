@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/errors.dart';
+import '../../core/config/app_config.dart';
 import '../../core/money.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/async_view.dart';
@@ -374,10 +375,12 @@ class TableInfoTab extends ConsumerWidget {
             label: const Text('去点单'),
           ),
           const SizedBox(height: 10),
-          _CallServiceAction(tableCode: code),
-          const SizedBox(height: 10),
+          if (ref.watch(appConfigProvider).enableCallService) ...[
+            _CallServiceAction(tableCode: code),
+            const SizedBox(height: 10),
+          ],
           // 模式切换（2026-11-02）：打包 ⇄ 堂食，随时可换（购物车保留）。
-          TextButton.icon(
+          if (ref.watch(appConfigProvider).enableTakeaway) TextButton.icon(
             onPressed: () => setDiningMode(
               ref,
               code,
@@ -806,7 +809,7 @@ class OrdersTab extends ConsumerWidget {
   }
 }
 
-/// 结账按钮（订单页合计栏，2026-11-02）：点击经呼叫服务接口（type=checkout）
+/// 结账按钮（订单页合计栏，2026-11-02）：点击经呼叫服务接口（kind=bill）
 /// 呼叫商家前来结账；成功后本会话内标记「已通知结账」并禁用。
 class _CheckoutButton extends ConsumerWidget {
   const _CheckoutButton({required this.tableCode});

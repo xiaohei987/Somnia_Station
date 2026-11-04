@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/storage/local_store.dart';
+import '../../core/config/app_config.dart';
 
 /// 用餐方式（进入桌台时选定，2026-11-02 需求）。
 enum DiningMode { dineIn, takeaway }
@@ -17,11 +18,13 @@ DiningMode? _fromStored(String? raw) => switch (raw) {
 /// - 选择后持久化（`mode_{tableCode}`），刷新 / 重进不再弹（可在餐桌号页切换）。
 final diningModeProvider =
     StateProvider.family<DiningMode?, String>((ref, tableCode) {
+  if (!ref.watch(appConfigProvider).enableTakeaway) return DiningMode.dineIn;
   return _fromStored(ref.watch(localStoreProvider).readDiningMode(tableCode));
 });
 
 /// 设定并持久化某桌的用餐方式。
 void setDiningMode(WidgetRef ref, String tableCode, DiningMode mode) {
+  if (!ref.read(appConfigProvider).enableTakeaway) mode = DiningMode.dineIn;
   ref.read(diningModeProvider(tableCode).notifier).state = mode;
   ref
       .read(localStoreProvider)

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, constr
+from ..deps import _bearer
 
 from .. import db, security
 from ..deps import require_merchant
@@ -26,7 +28,8 @@ def create_session(body: SessionCreate, request: Request):
         raise ApiError(E_NOT_FOUND, "门店不存在")
 
     device = body.deviceInfo or {"ua": request.headers.get("user-agent", "")[:200]}
-    session = security.create_table_session(table, device)
+    session = (security.renew_table_session(table, body.previousToken)
+               if body.previousToken else security.create_table_session(table, device))
     db.execute(
         "INSERT INTO usage_logs (store_id, table_id, event, payload, created_at) VALUES (?,?,?,?,?)",
         (store["id"], table["id"], "scan", session["id"], session["created_at"]),
@@ -46,12 +49,29 @@ def merchant_login(body: MerchantLogin):
         raise ApiError(E_AUTH, "账号或密码错误")
     if not staff["active"]:
         raise ApiError(E_AUTH, "账号已停用，请联系店长")
-    token = security.issue_merchant_token(staff)
-    return ok({
-        "accessToken": token,
-        "expiresIn": 12 * 3600,
-        "user": staff_dto(staff),
-    })
+    result = security.create_merchant_session(staff)
+    result["user"] = staff_dto(staff)
+    return ok(result)
+
+
+class RefreshRequest(BaseModel):
+    refreshToken: constr(min_length=32, max_length=256)
+    requestId: constr(min_length=16, max_length=128)
+
+
+class LogoutSessionRequest(BaseModel):
+    refreshToken: constr(min_length=32, max_length=256)
+    requestId: constr(max_length=128) = ""
+
+
+@router.post("/auth/merchant/refresh", summary="续期商家会话")
+def merchant_refresh(body: RefreshRequest):
+    return ok(security.refresh_merchant_session(body.refreshToken, body.requestId))
+
+
+@router.post("/auth/merchant/logout-session", summary="使用续期凭据撤销当前商家会话")
+def merchant_logout_session(body: LogoutSessionRequest):
+    return ok({"loggedOut": True, "serverRevoked": security.revoke_merchant_session(body.refreshToken, body.requestId)})
 
 
 @router.get("/auth/merchant/me", summary="当前登录用户")
@@ -60,6 +80,9 @@ def merchant_me(staff=Depends(require_merchant)):
 
 
 @router.post("/auth/merchant/logout", summary="退出登录")
-def merchant_logout(staff=Depends(require_merchant)):
-    # 无状态 token：客户端丢弃即可；如需强制失效走改密/停用
-    return ok({"loggedOut": True})
+def merchant_logout(request: Request, staff=Depends(require_merchant)):
+    payload = security.decode_merchant_token(_bearer(request))
+    if payload.get("sid"):
+        with db.write() as conn:
+            conn.execute("UPDATE merchant_sessions SET revoked=1 WHERE id=?", (payload["sid"],))
+    return ok({"loggedOut": True, "serverRevoked": bool(payload.get("sid"))})

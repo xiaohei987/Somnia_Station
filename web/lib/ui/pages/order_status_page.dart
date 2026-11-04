@@ -332,7 +332,7 @@ class _ManualRefreshCard extends StatelessWidget {
           const Icon(Icons.cloud_off, size: 20, color: AppColors.textTertiary),
           const SizedBox(width: AppSpacing.sm),
           const Expanded(
-            child: Text('网络异常，自动刷新已暂停',
+            child: Text('网络不稳定，自动刷新连续失败，可手动刷新',
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
           ),
           TextButton(

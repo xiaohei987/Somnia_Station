@@ -10,7 +10,8 @@ class MenuData {
   static MenuData fromJson(Map<String, dynamic> json) {
     final categories = (json['categories'] as List)
         .map((e) => MenuCategory.fromJson(e as Map<String, dynamic>))
-        .toList();
+        .toList()
+      ..sort((a, b) => a.sort.compareTo(b.sort));
     final dishById = <String, Dish>{};
     for (final category in categories) {
       for (final dish in category.dishes) {

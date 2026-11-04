@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import logging
 import threading
 from contextlib import asynccontextmanager
 
@@ -28,6 +29,21 @@ VERSION = "0.1.0"
 SWEEP_INTERVAL = 60
 
 
+class _AccessLogWithoutQuery(logging.Filter):
+    """Legacy clients may use query credentials; never copy query strings to access logs."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            args = list(record.args)
+            if isinstance(args[2], str):
+                args[2] = args[2].split("?", 1)[0]
+                record.args = tuple(args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_AccessLogWithoutQuery())
+
+
 def _sweeper():
     def loop():
         while True:
@@ -48,6 +64,7 @@ def _sweeper():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.ensure_dirs()
+    config.token_secret()
     db.connect()
     result = seed()
     if result.get("seeded"):

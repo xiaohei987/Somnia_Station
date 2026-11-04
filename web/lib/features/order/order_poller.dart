@@ -11,8 +11,8 @@ import 'order_repository.dart';
 /// - 间隔 5s（AppConfig 可配 5–10s）；启动即拉取一次；
 /// - `pause()` 切后台暂停；`resume()` 回前台立即刷新一次并恢复；
 /// - 终态（completed/cancelled）自动停止；
-/// - 单次失败静默重试下一周期；连续 ≥3 次失败进入手动模式（停止自动轮询），
-///   手动刷新成功后自动恢复；
+/// - 单次失败静默重试下一周期；连续 ≥3 次失败提示并提供手动刷新，
+///   自动轮询继续，成功后清除提示；
 /// - `dispose` 停止一切定时器（离开页面即停，防止多页重复轮询）。
 class OrderPoller extends ChangeNotifier {
   OrderPoller({
@@ -33,7 +33,7 @@ class OrderPoller extends ChangeNotifier {
   Order? order;
   Object? lastError;
 
-  /// 连续失败 ≥3 次 → 停止自动轮询，展示手动刷新入口（F-W009 / F-W012）。
+  /// 连续失败 ≥3 次 → 展示手动刷新入口（F-W009 / F-W012）。
   bool get manualMode => _manualMode;
 
   /// 终态后轮询停止。
@@ -58,7 +58,7 @@ class OrderPoller extends ChangeNotifier {
 
   /// 回前台：立即刷新一次并恢复轮询。
   void resume(String orderId) {
-    if (_disposed || _manualMode) return;
+    if (_disposed) return;
     final terminal = order?.status.isTerminal ?? false;
     if (terminal) return;
     _scheduleFetch(orderId);
@@ -80,9 +80,7 @@ class OrderPoller extends ChangeNotifier {
       order = result;
       lastError = null;
       if (_failures >= 3) {
-        // 手动刷新成功 → 恢复自动轮询。
         _manualMode = false;
-        if (!result.status.isTerminal) _startTimer(orderId);
       }
       _failures = 0;
       if (result.status.isTerminal) {
@@ -95,8 +93,6 @@ class OrderPoller extends ChangeNotifier {
       lastError = e;
       _failures++;
       if (_failures >= 3) {
-        _timer?.cancel();
-        _timer = null;
         _manualMode = true;
       }
       // 轮询失败静默处理（不中断、不弹 toast），保留旧状态供展示。

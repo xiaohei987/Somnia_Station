@@ -41,6 +41,11 @@ CREATE TABLE IF NOT EXISTS staff (
   created_at    TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS merchant_sessions (
+  id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, refresh_hash TEXT NOT NULL UNIQUE,
+  idle_expires INTEGER NOT NULL, absolute_expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, previous_hash TEXT, request_id TEXT
+);
+
 CREATE TABLE IF NOT EXISTS dining_tables (
   id         TEXT PRIMARY KEY,
   store_id   TEXT NOT NULL,
@@ -72,6 +77,8 @@ CREATE TABLE IF NOT EXISTS dishes (
   price_cents   INTEGER NOT NULL,
   image         TEXT NOT NULL DEFAULT '',
   description   TEXT NOT NULL DEFAULT '',
+  specs_json    TEXT NOT NULL DEFAULT '[]',
+  skus_json     TEXT NOT NULL DEFAULT '[]',
   status        TEXT NOT NULL DEFAULT 'on',          -- on / off / soldout
   monthly_sales INTEGER NOT NULL DEFAULT 0,
   sort          INTEGER NOT NULL DEFAULT 0,
@@ -99,6 +106,8 @@ CREATE TABLE IF NOT EXISTS orders (
   store_id         TEXT NOT NULL,
   table_id         TEXT NOT NULL,
   table_session_id TEXT NOT NULL,
+  dining_type      TEXT NOT NULL DEFAULT 'dine_in',
+  pickup_no        TEXT,
   status           TEXT NOT NULL,
   diners           INTEGER NOT NULL DEFAULT 1,
   note             TEXT NOT NULL DEFAULT '',
@@ -127,7 +136,9 @@ CREATE TABLE IF NOT EXISTS order_items (
   price_cents   INTEGER NOT NULL,
   quantity      INTEGER NOT NULL,
   subtotal_cents INTEGER NOT NULL,
-  note          TEXT NOT NULL DEFAULT ''
+  note          TEXT NOT NULL DEFAULT '',
+  sku_id        TEXT,
+  specs_json    TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 
@@ -182,20 +193,39 @@ def connect() -> sqlite3.Connection:
         _conn = sqlite3.connect(str(config.DB_PATH), check_same_thread=False, timeout=15)
         _conn.row_factory = sqlite3.Row
         _conn.executescript(SCHEMA)
+        columns = {row[1] for row in _conn.execute("PRAGMA table_info(merchant_sessions)")}
+        if "previous_hash" not in columns: _conn.execute("ALTER TABLE merchant_sessions ADD COLUMN previous_hash TEXT")
+        if "request_id" not in columns: _conn.execute("ALTER TABLE merchant_sessions ADD COLUMN request_id TEXT")
+        order_columns = {row[1] for row in _conn.execute("PRAGMA table_info(orders)")}
+        if "dining_type" not in order_columns:
+            _conn.execute("ALTER TABLE orders ADD COLUMN dining_type TEXT NOT NULL DEFAULT 'dine_in'")
+        if "pickup_no" not in order_columns:
+            _conn.execute("ALTER TABLE orders ADD COLUMN pickup_no TEXT")
+        dish_columns = {row[1] for row in _conn.execute("PRAGMA table_info(dishes)")}
+        if "specs_json" not in dish_columns:
+            _conn.execute("ALTER TABLE dishes ADD COLUMN specs_json TEXT NOT NULL DEFAULT '[]'")
+        if "skus_json" not in dish_columns:
+            _conn.execute("ALTER TABLE dishes ADD COLUMN skus_json TEXT NOT NULL DEFAULT '[]'")
+        item_columns = {row[1] for row in _conn.execute("PRAGMA table_info(order_items)")}
+        if "sku_id" not in item_columns:
+            _conn.execute("ALTER TABLE order_items ADD COLUMN sku_id TEXT")
+        if "specs_json" not in item_columns:
+            _conn.execute("ALTER TABLE order_items ADD COLUMN specs_json TEXT NOT NULL DEFAULT '[]'")
         _conn.commit()
     return _conn
 
 
 @contextmanager
 def read():
-    yield connect()
+    with _write_lock:
+        yield connect()
 
 
 @contextmanager
 def write():
     """写事务：全局串行，避免 SQLite busy，并保证「订单号自增」「状态迁移」原子。"""
-    conn = connect()
     with _write_lock:
+        conn = connect()
         try:
             yield conn
             conn.commit()
@@ -205,15 +235,16 @@ def write():
 
 
 def query_all(sql: str, params: Iterable[Any] = ()) -> List[sqlite3.Row]:
-    cur = connect().execute(sql, tuple(params))
-    return cur.fetchall()
+    with _write_lock:
+        cur = connect().execute(sql, tuple(params))
+        return cur.fetchall()
 
 
 def query_one(sql: str, params: Iterable[Any] = ()) -> Optional[sqlite3.Row]:
-    return connect().execute(sql, tuple(params)).fetchone()
+    with _write_lock:
+        return connect().execute(sql, tuple(params)).fetchone()
 
 
 def execute(sql: str, params: Iterable[Any] = ()) -> None:
-    conn = connect()
-    conn.execute(sql, tuple(params))
-    conn.commit()
+    with write() as conn:
+        conn.execute(sql, tuple(params))

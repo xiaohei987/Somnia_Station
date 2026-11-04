@@ -24,6 +24,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -65,7 +66,6 @@ public class MainActivity extends Activity {
             showSetup("首次使用：请填写门店电脑地址（同一 Wi-Fi）");
         } else {
             openWeb(saved);
-            probeAndUpdate(saved);
         }
     }
 
@@ -91,17 +91,20 @@ public class MainActivity extends Activity {
         return value == null ? null : normalize(value);
     }
 
-    // ---------------- 设置页 ----------------
+    // ---------------- 设置页（F-M009：暖色浅色视觉，与 /m/ 工作台一致） ----------------
     private void showSetup(String hint) {
+        ScrollView scroller = new ScrollView(this);
+        scroller.setFillViewport(true);
+        scroller.setBackgroundColor(Color.parseColor("#F7F5F2"));
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#F4F5F7"));
-        int pad = dp(20);
-        root.setPadding(pad, dp(40), pad, pad);
+        int pad = dp(16);
+        root.setPadding(pad, dp(32), pad, dp(24));
 
         TextView title = new TextView(this);
         title.setText("Somnia Station");
-        title.setTextSize(24);
+        title.setTextSize(22);
         title.setTextColor(Color.parseColor("#1F2329"));
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         root.addView(title);
@@ -109,17 +112,23 @@ public class MainActivity extends Activity {
         TextView sub = new TextView(this);
         sub.setText("堂食扫码点餐 · 商家工作台");
         sub.setTextSize(13);
-        sub.setTextColor(Color.parseColor("#6B7280"));
-        sub.setPadding(0, dp(4), 0, dp(18));
+        sub.setTextColor(Color.parseColor("#475569"));
+        sub.setPadding(0, dp(4), 0, dp(16));
         root.addView(sub);
 
         TextView tip = new TextView(this);
-        tip.setText(hint);
+        tip.setText(hint + "\n更换地址或端口后需要重新登录；请尽量保持访问地址不变。");
         tip.setTextSize(13);
-        tip.setTextColor(Color.parseColor("#8A5A00"));
-        tip.setBackgroundColor(Color.parseColor("#FFF4E5"));
-        tip.setPadding(dp(12), dp(10), dp(12), dp(10));
-        root.addView(tip);
+        tip.setTextColor(Color.parseColor("#93500A"));
+        tip.setBackgroundColor(Color.parseColor("#FDF0E0"));
+        tip.setPadding(dp(12), dp(12), dp(12), dp(12));
+        LinearLayout.LayoutParams tipParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        android.graphics.drawable.GradientDrawable tipBg = new android.graphics.drawable.GradientDrawable();
+        tipBg.setColor(Color.parseColor("#FDF0E0"));
+        tipBg.setCornerRadius(dp(8));
+        tip.setBackground(tipBg);
+        root.addView(tip, tipParams);
 
         final EditText input = new EditText(this);
         input.setHint("http://192.168.1.10:8000");
@@ -127,20 +136,30 @@ public class MainActivity extends Activity {
         input.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
         input.setSingleLine(true);
         input.setTextSize(15);
+        input.setTextColor(Color.parseColor("#1F2329"));
+        input.setHintTextColor(Color.parseColor("#5B6472"));
         input.setPadding(dp(12), dp(12), dp(12), dp(12));
+        input.setMinHeight(dp(48));
+        android.graphics.drawable.GradientDrawable inputBg = new android.graphics.drawable.GradientDrawable();
+        inputBg.setColor(Color.WHITE);
+        inputBg.setCornerRadius(dp(8));
+        inputBg.setStroke(dp(1), Color.parseColor("#838E9E"));
+        input.setBackground(inputBg);
         LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         inputParams.topMargin = dp(16);
         root.addView(input, inputParams);
 
         final TextView status = new TextView(this);
-        status.setTextSize(12);
-        status.setTextColor(Color.parseColor("#6B7280"));
-        status.setPadding(0, dp(10), 0, dp(6));
+        status.setTextSize(13);
+        status.setTextColor(Color.parseColor("#475569"));
+        status.setPadding(0, dp(12), 0, dp(8));
         root.addView(status);
 
         Button discover = new Button(this);
         discover.setText("自动发现同一 Wi-Fi 下的门店电脑");
+        discover.setTextSize(14);
+        discover.setMinHeight(dp(48));
         discover.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -159,13 +178,21 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        root.addView(discover);
+        LinearLayout.LayoutParams discoverParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        discoverParams.topMargin = dp(8);
+        root.addView(discover, discoverParams);
 
         Button save = new Button(this);
         save.setText("保存并连接");
-        save.setBackgroundColor(Color.parseColor("#FF6B35"));
         save.setTextColor(Color.WHITE);
         save.setTextSize(16);
+        save.setTypeface(null, android.graphics.Typeface.BOLD);
+        save.setMinHeight(dp(48));
+        android.graphics.drawable.GradientDrawable saveBg = new android.graphics.drawable.GradientDrawable();
+        saveBg.setColor(Color.parseColor("#B83D0B"));
+        saveBg.setCornerRadius(dp(8));
+        save.setBackground(saveBg);
         save.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -180,20 +207,28 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        saveParams.topMargin = dp(10);
+        saveParams.topMargin = dp(12);
         root.addView(save, saveParams);
 
         Button qr = new Button(this);
         qr.setText("扫桌上的二维码试试（浏览器打开）");
+        qr.setTextSize(14);
+        qr.setMinHeight(dp(48));
         qr.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Toast.makeText(MainActivity.this, "顾客端直接用手机相机扫桌台码即可，无需本 App", Toast.LENGTH_LONG).show();
             }
         });
-        root.addView(qr);
+        LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qrParams.topMargin = dp(8);
+        qrParams.bottomMargin = dp(8);
+        root.addView(qr, qrParams);
 
-        setContentView(root);
+        scroller.addView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(scroller);
     }
 
     private String normalize(String raw) {
@@ -233,7 +268,7 @@ public class MainActivity extends Activity {
             settings.setSupportZoom(false);
             settings.setBuiltInZoomControls(false);
             settings.setMediaPlaybackRequiresUserGesture(false);
-            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
             settings.setUserAgentString(settings.getUserAgentString() + " SomniaStationApp/1.0");
 
@@ -367,25 +402,6 @@ public class MainActivity extends Activity {
         void onFound(String base);
 
         void onFailed();
-    }
-
-    private void probeAndUpdate(final String currentBase) {
-        discoverServerAsync(new DiscoveryCallback() {
-            @Override
-            public void onFound(String base) {
-                if (!base.equals(currentBase)) {
-                    prefs.edit().putString(KEY_BASE, base).apply();
-                    if (web != null) {
-                        web.loadUrl(base + "/m/");
-                    }
-                }
-            }
-
-            @Override
-            public void onFailed() {
-                // 保持现有地址
-            }
-        });
     }
 
     private void discoverServerAsync(final DiscoveryCallback callback) {

@@ -211,6 +211,10 @@ class _ConfirmBody extends ConsumerWidget {
       if (!context.mounted) return;
       // 失败：明确提示原因（服务端 message 优先），购物车保留（F-W008）。
       showToast(context, describeError(e), type: ToastType.error);
+      // 1003 桌台已停用：提示并引导重新扫码（F-W008，回 F-W001 入口页）。
+      if (errorCodeOf(e) == 1003) {
+        context.go('/');
+      }
     }
   }
 

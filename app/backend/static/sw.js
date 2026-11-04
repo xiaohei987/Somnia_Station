@@ -1,7 +1,7 @@
 /* Somnia Station · Service Worker
  * 目的：门店弱网/断网时页面壳仍能打开（接口请求不缓存，保证订单数据不脏）。
  */
-const CACHE = 'somnia-v3';
+const CACHE = 'somnia-v5';
 const SHELL = [
   '/m/',
   '/static/merchant/app.js',

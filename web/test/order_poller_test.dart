@@ -37,7 +37,7 @@ void main() {
     });
   });
 
-  test('连续失败 ≥3 次进入手动模式并停止自动轮询；手动刷新成功后恢复', () {
+  test('连续失败后显示手动刷新入口，自动轮询成功后恢复', () {
     fakeAsync((async) {
       var calls = 0;
       final poller = OrderPoller(
@@ -54,13 +54,7 @@ void main() {
       async.elapse(const Duration(seconds: 5)); // 失败 3 → 手动模式
       expect(poller.manualMode, isTrue);
 
-      final callsInManual = calls;
-      async.elapse(const Duration(seconds: 30));
-      expect(calls, callsInManual); // 自动轮询已停止
-
-      // 手动刷新成功 → 恢复自动轮询。
-      poller.manualRefresh('o1');
-      async.elapse(const Duration(milliseconds: 1));
+      async.elapse(const Duration(seconds: 5));
       expect(poller.manualMode, isFalse);
       expect(poller.order!.status, OrderStatus.cooking);
 

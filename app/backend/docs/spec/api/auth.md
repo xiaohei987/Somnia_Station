@@ -16,6 +16,7 @@
 | --- | --- | --- | --- |
 | tableCode | string | 是 | 桌台码，来自二维码 URL |
 | deviceInfo | object | 否 | 设备信息，如 `{ "ua": "..." }`，仅作排查用 |
+| previousToken | string | 否 | 续期时提供原凭据；须属于该桌且未吊销，续期保留会话身份与 token；不传则新建独立会话 |
 
 ```json
 { "tableCode": "t-a1b2c3", "deviceInfo": { "ua": "Mozilla/5.0 (iPhone)" } }
@@ -65,6 +66,8 @@
 | --- | --- | --- |
 | accessToken | string | Bearer token，内含 `role` 与 `storeId` |
 | expiresIn | number | 有效期（秒），默认 43200 |
+| refreshToken | string | 续期凭据，应安全保存 |
+| idleExpiresAt / absoluteExpiresAt | number | Unix 秒，闲置和绝对期限 |
 | user | object | `{ id, username, displayName, role, store: { id, name } }` |
 
 ```json
@@ -86,14 +89,22 @@
 | 方法 | GET | 路径 | /api/v1/auth/merchant/me | 鉴权 | 商家 | 状态 | 已实现 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
-用于 App 启动时校验本地 token 是否仍有效（`4010` 即跳登录页）。响应 `data.user` 同上。
+用于 App 启动时校验本地 token。`4010` 的分类与续期处理见 [商家认证与续期](merchant-auth.md)。响应 `data.user` 同上。
 
 ## 接口：退出登录
 
 | 方法 | POST | 路径 | /api/v1/auth/merchant/logout | 鉴权 | 商家 | 状态 | 已实现 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
-无状态 token，服务端不做黑名单：客户端丢弃即可。若需强制下线，用「停用账号」或缩短 TTL（ADR-0001 后果中已记录该限制）。
+撤销当前设备会话，其他设备不受影响。旧 token 无服务端会话，`serverRevoked=false`。详细契约见 [商家认证与续期](merchant-auth.md)。
+
+## 接口：商家续期
+
+`POST /api/v1/auth/merchant/refresh` 使用请求体传递续期凭据和请求标识，详见 [商家认证与续期](merchant-auth.md)。
+
+## 接口：使用续期凭据退出
+
+`POST /api/v1/auth/merchant/logout-session` 在请求体传递 `refreshToken`，轮换中还须传递相同的 `requestId`，撤销当前设备会话。适用于 access 已过期或另一个标签页正在续期；`serverRevoked` 表示服务端是否找到并撤销该会话。
 
 ### 变更记录
 

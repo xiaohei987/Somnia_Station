@@ -57,3 +57,6 @@ def token_secret() -> str:
     if not overrides.exists():
         overrides.write_text(json.dumps({"note": "运行期配置覆盖，可放 publicBaseUrl 等"}, ensure_ascii=False, indent=2), encoding="utf-8")
     return value
+
+MERCHANT_SESSION_IDLE_DAYS = int(os.environ.get("SOMNIA_MERCHANT_IDLE_DAYS", "30"))
+MERCHANT_SESSION_ABSOLUTE_DAYS = int(os.environ.get("SOMNIA_MERCHANT_ABSOLUTE_DAYS", "90"))

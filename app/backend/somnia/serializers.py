@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from . import db
+from . import db, specs
 from .utils import is_store_open
 
 
@@ -47,7 +47,7 @@ def table_dto(row, with_code: bool = True) -> Dict[str, Any]:
         data["tableCode"] = row["table_code"]
     # 该桌未完结订单数（列表页角标用）
     open_orders = db.query_one(
-        "SELECT COUNT(*) AS c FROM orders WHERE table_id=? AND status IN ('pending_pay','pending_accept','cooking')",
+        "SELECT COUNT(*) AS c FROM orders WHERE table_id=? AND dining_type='dine_in' AND status IN ('pending_pay','pending_accept','cooking')",
         (row["id"],),
     )
     data["openOrderCount"] = open_orders["c"] if open_orders else 0
@@ -66,6 +66,10 @@ def dish_dto(row, with_admin: bool = False) -> Dict[str, Any]:
         "categoryId": row["category_id"],
         "soldOut": row["status"] == "soldout",
     }
+    groups, skus = specs.for_dish(row)
+    if groups:
+        data['specs'] = groups
+        data['skus'] = [{k: v for k, v in sku.items() if k != 'names'} for sku in skus]
     if with_admin:
         data.update({
             "categoryId": row["category_id"],
@@ -83,7 +87,8 @@ def category_dto(row, dishes: Optional[List[Dict[str, Any]]] = None) -> Dict[str
 
 
 def order_item_dto(row) -> Dict[str, Any]:
-    return {
+    import json
+    data = {
         "dishId": row["dish_id"],
         "name": row["name"],
         "price": row["price_cents"],
@@ -91,6 +96,10 @@ def order_item_dto(row) -> Dict[str, Any]:
         "subtotal": row["subtotal_cents"],
         "note": row["note"],
     }
+    if row['sku_id']:
+        data['skuId'] = row['sku_id']
+        data['specs'] = json.loads(row['specs_json'])
+    return data
 
 
 def order_dto(order_row, with_items: bool = True, with_logs: bool = False) -> Dict[str, Any]:
@@ -99,7 +108,7 @@ def order_dto(order_row, with_items: bool = True, with_logs: bool = False) -> Di
         "orderId": order_row["id"],
         "no": order_row["no"],
         "status": order_row["status"],
-        "table": {"id": table["id"], "name": table["name"]} if table else None,
+        "diningType": order_row["dining_type"],
         "tableId": order_row["table_id"],
         "tableSessionId": order_row["table_session_id"],
         "diners": order_row["diners"],
@@ -113,6 +122,10 @@ def order_dto(order_row, with_items: bool = True, with_logs: bool = False) -> Di
         "cancelledAt": order_row["cancelled_at"],
         "updatedAt": order_row["updated_at"],
     }
+    if order_row["dining_type"] == "takeaway":
+        data["pickupNo"] = order_row["pickup_no"]
+    else:
+        data["table"] = {"id": table["id"], "name": table["name"]} if table else None
     if with_items:
         items = db.query_all("SELECT * FROM order_items WHERE order_id=? ORDER BY id", (order_row["id"],))
         data["items"] = [order_item_dto(i) for i in items]

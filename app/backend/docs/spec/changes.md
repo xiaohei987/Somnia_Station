@@ -22,3 +22,10 @@
 | 2026-11-01 | 新增手机端 APK（源码 `app/backend/mobile/`，产物 `release/SomniaStation-1.0.0.apk`）：WebView 外壳 + `somnia://open?base=` 深链 + UDP 8123 自动发现；后端新增 `somnia/discovery.py` 与 `GET /download/SomniaStation.apk`，首页增加「装 App / PWA」两个入口二维码 | 店员手机上需要一个能安装的图标应用，且不想手输 IP | app（手机端交付形态）、backend（发现服务与下载路由） | — |
 | 2026-11-01 | APK 在 Android 11 模拟器完成端到端验证：安装 → 深链 → 登录 → `window.confirm` 原生对话框 → 接单写入后端 → 页签切换；验证脚本与截图入库 | 交付前必须证明 APK 不只是「能编译」 | backend/mobile、docs/screenshots | — |
 | 2026-11-04 | **目录重组**：后端整体由仓库根 `backend/` 迁入 `app/backend/`（`git mv` 保留历史），app 分支产物归位到商家端目录下；文档同步更新根 README 目录树与快速开始、本文档及各篇中的路径引用（`deploy-on-phone.md` / `install-package.md` / `data-model.md` / ADR-0001 / api README 内部链接深度 +1）、`.gitignore` 规则（`backend/*` → `app/backend/*`） | 维护人要求：app 分支合并产物应放在 `app/` 目录 | 全仓库路径引用（README、docs/prd、web/docs、app/docs、.gitignore）、本目录所有文档 | xiaohei987（用户指示）+ ZCode（执行） |
+
+- 2026-11-04：新增商家可撤销会话、续期轮换及响应丢失重放恢复，保留旧 token 兼容；详见认证接口文档。
+- 2026-11-04：商家订单列表增加 `pending_all` 组合筛选及稳定排序；事件游标返回最后一条已返回事件，避免超过批次上限时跳过事件。
+- 2026-11-04：统计概览与趋势仅将已确认收款且未取消订单计入营收；日期参数校验无效日期及倒序区间。
+- 2026-11-04：顾客订单支持 `diningType`、打包取餐号、规格组合和成交快照；商家菜品新增 `specs` / `skus` 配置，服务端校验组合并计算价格。呼叫服务按桌台及呼叫类型冷却，并返回冷却秒数；旧数据库启动时增量迁移新增字段。
+- 2026-11-04：桌台会话凭 `previousToken` 续期并保留订单归属；商家菜品表单支持规格和可售组合，规格或价格更改需使用新的 SKU 编号。SQLite 共用连接的读写统一串行，防止并发请求互相提交或回滚事务。
+- 2026-11-04：商家会话修复完成自动化端到端验收：单元/接口 18 项、H5 多标签浏览器（Web Locks 与 IndexedDB 回退）、Android 模拟器 WebView（登录/强杀重启/续期轮换丢响应恢复/在线离线退出）、同数据目录重启后旧凭据可续期，全部通过。`tests/test_merchant_android_webview.py` 改为自行 `pm clear` 并以全限定名 `am start` 拉起测试包（`com.somnia.station.test`，activity 为 `com.somnia.station.MainActivity`）；验收证据与测试 APK 一次性构建步骤见商家端变更登记 `app/docs/spec/changes/2026-11-04-修复商家登录反复过期.md`。

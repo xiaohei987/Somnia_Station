@@ -30,6 +30,19 @@ class ApiEnvelope {
 /// 信封拦截器：code != 0 时转为携带 [AppApiException] 的 DioException。
 class EnvelopeInterceptor extends Interceptor {
   @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    final response = err.response;
+    if (response != null && response.data is Map) {
+      try {
+        ApiEnvelope.unwrap(response);
+      } on AppApiException catch (businessError) {
+        return handler.next(err.copyWith(error: businessError));
+      }
+    }
+    handler.next(err);
+  }
+
+  @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
     try {
       final data = ApiEnvelope.unwrap(response);

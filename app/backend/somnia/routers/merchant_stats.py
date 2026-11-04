@@ -1,6 +1,7 @@
 """商家端营业统计（店长权限，FR-M14 / US-M007）。"""
 from __future__ import annotations
 
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -13,8 +14,20 @@ from ..utils import local_now, today_local_str
 router = APIRouter()
 
 
+def _date(value: str) -> date:
+    try:
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError
+        return parsed
+    except ValueError:
+        raise ApiError(E_PARAM, "日期格式应为 YYYY-MM-DD")
+
+
 @router.get("/merchant/stats/summary", summary="今日概览：营收 / 单量 / 客单价 / 完成与取消")
 def summary(date: Optional[str] = Query(default=None, description="YYYY-MM-DD，默认今天"), staff=Depends(require_manager)):
+    if date is not None:
+        _date(date)
     return ok(domain.stats_summary(staff["store_id"], date or today_local_str()))
 
 
@@ -35,7 +48,6 @@ def revenue(from_: Optional[str] = Query(default=None, alias="from"),
         from datetime import timedelta
 
         date_from = (local_now() - timedelta(days=6)).strftime("%Y-%m-%d")
-    try:
-        return ok(domain.stats_revenue(staff["store_id"], date_from, date_to))
-    except ValueError:
-        raise ApiError(E_PARAM, "日期格式应为 YYYY-MM-DD")
+    if _date(date_from) > _date(date_to):
+        raise ApiError(E_PARAM, "开始日期不能晚于结束日期")
+    return ok(domain.stats_revenue(staff["store_id"], date_from, date_to))

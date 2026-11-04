@@ -28,8 +28,8 @@ def _own_order(order_id: str, session):
 def create_order(body: OrderCreate, session=Depends(require_table_session)):
     if not body.items:
         raise ApiError(E_PARAM, "购物车为空，请先选择菜品")
-    items = [{"dishId": i.dishId, "quantity": i.quantity, "note": i.note} for i in body.items]
-    order = domain.create_order(session, items, body.diners, body.note or "", body.clientOrderNo or "")
+    items = [{"dishId": i.dishId, "skuId": i.skuId, "quantity": i.quantity, "note": i.note} for i in body.items]
+    order = domain.create_order(session, items, body.diners, body.note or "", body.clientOrderNo or "", body.diningType)
     return ok(order)
 
 

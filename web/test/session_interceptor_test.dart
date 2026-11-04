@@ -17,8 +17,9 @@ import 'package:somnia_station_web/features/session/session_models.dart';
 class CountingAdapter implements HttpClientAdapter {
   int requests = 0;
   final Map<String, dynamic> Function(String? token) respond;
+  final int Function(Map<String, dynamic> body)? statusFor;
 
-  CountingAdapter(this.respond);
+  CountingAdapter(this.respond, {this.statusFor});
 
   @override
   Future<ResponseBody> fetch(
@@ -29,9 +30,10 @@ class CountingAdapter implements HttpClientAdapter {
     requests++;
     final auth = options.headers['Authorization'] as String?;
     final token = auth?.startsWith('Bearer ') == true ? auth!.substring(7) : null;
+    final body = respond(token);
     return ResponseBody.fromString(
-      jsonEncode(respond(token)),
-      200,
+      jsonEncode(body),
+      statusFor?.call(body) ?? 200,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
     );
   }
@@ -129,5 +131,32 @@ void main() {
           (e) => e.error, 'error', isA<AppApiException>())),
     );
     expect(mainAdapter.requests, 2); // 原请求 + 重放一次，无第三次
+  });
+
+  test('真实后端 HTTP 401 业务信封触发会话重建，409 保留业务错误', () async {
+    final (manager, _) = await makeManager(
+      cachedToken: 'tt_old',
+      sessionAdapter: CountingAdapter((_) => sessionEnvelope('tt_fresh')),
+    );
+    final adapter = CountingAdapter(
+      (token) => token == 'tt_fresh'
+          ? {'code': 1001, 'message': '菜品已售罄', 'data': null}
+          : {'code': 4011, 'message': '会话已过期', 'data': null},
+      statusFor: (body) => body['code'] == 4011 ? 401 : 409,
+    );
+    final dio = Dio()..httpClientAdapter = adapter;
+    dio.interceptors.addAll([
+      EnvelopeInterceptor(),
+      AuthInterceptor(sessionManager: manager, dio: dio),
+    ]);
+    await manager.ensure('t1');
+    try {
+      await dio.get<dynamic>('/api/v1/x');
+      fail('应抛出业务错误');
+    } catch (error) {
+      expect(errorCodeOf(error), 1001);
+      expect(describeError(error), '菜品已售罄');
+    }
+    expect(adapter.requests, 2);
   });
 }

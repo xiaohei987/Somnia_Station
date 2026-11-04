@@ -17,7 +17,7 @@ const _mockConfig = AppConfig(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('结账流程：请求后标记已通知；失败回退可重试（mock 契约 type=checkout）',
+  test('结账流程：请求后标记已通知；失败回退可重试（mock 契约 kind=bill）',
       () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

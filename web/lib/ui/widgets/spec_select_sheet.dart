@@ -180,7 +180,13 @@ class _SpecSelectSheetState extends State<SpecSelectSheet> {
                       : '${option.name}（+${formatFen(option.priceDelta)}）',
                   selected: _selected[group.groupId] == option.id,
                   disabled: !_optionAvailable(group, option),
-                  onTap: () => setState(() => _selected[group.groupId] = option.id),
+                  onTap: () => setState(() {
+                    if (_selected[group.groupId] == option.id) {
+                      _selected.remove(group.groupId);
+                    } else {
+                      _selected[group.groupId] = option.id;
+                    }
+                  }),
                 ),
             ],
           ),

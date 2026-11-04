@@ -92,7 +92,8 @@ class CartController extends FamilyNotifier<CartState, String> {
       for (final line in state.lines)
         () {
           final dish = menu.dishById[line.dishId];
-          final soldOut = dish?.isSoldout ?? line.soldOut;
+          // 菜单不再包含该菜品表示它已下架，也不能继续提交或增加。
+          final soldOut = dish == null || dish.isSoldout;
           if (soldOut == line.soldOut) return line;
           changed = true;
           return line.copyWith(soldOut: soldOut);

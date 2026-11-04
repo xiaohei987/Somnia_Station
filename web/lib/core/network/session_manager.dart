@@ -22,6 +22,8 @@ class SessionManager {
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 15),
         headers: {'Content-Type': Headers.jsonContentType},
+        // 会话接口的业务错误也可能使用非 2xx HTTP 状态。
+        validateStatus: (_) => true,
       ));
       if (config.enableMock) {
         built.httpClientAdapter = MockAdapter();
@@ -34,13 +36,15 @@ class SessionManager {
   late final Dio _dio;
 
   TableSession? _active;
-  Future<TableSession>? _creating;
+  String? _selectedCode;
+  final Map<String, Future<TableSession>> _creating = {};
 
   /// 当前会话（可能为 null：尚未进入任何桌台）。
   TableSession? get current => _active;
 
   /// 确保指定桌台的会话存在：内存 → 本地缓存 → 新建。
   Future<TableSession> ensure(String tableCode) {
+    _selectedCode = tableCode;
     if (_active?.tableCode == tableCode) return Future.value(_active);
     _active = null;
     final cached = _store.readSession(tableCode);
@@ -53,33 +57,33 @@ class SessionManager {
 
   /// 401x 重建会话（ADR-0003 D3）；并发调用共享同一在途请求。
   Future<TableSession> rebuild() {
-    final code = _active?.tableCode;
-    if (code == null) {
+    final active = _active;
+    if (active == null) {
       return Future.error(StateError('无当前桌台会话，无法重建'));
     }
-    _active = null;
-    return _create(code);
+    return _create(active.tableCode, previousToken: active.tableToken);
   }
 
-  Future<TableSession> _create(String tableCode) {
+  Future<TableSession> _create(String tableCode, {String? previousToken}) {
     // 去重：同一 tableCode 的并发创建/重建共享一次请求。
-    final inFlight = _creating;
+    final inFlight = _creating[tableCode];
     if (inFlight != null) return inFlight;
-    final task = _createUncached(tableCode);
-    _creating = task;
-    return task.whenComplete(() => _creating = null);
+    final task = _createUncached(tableCode, previousToken: previousToken);
+    _creating[tableCode] = task;
+    return task.whenComplete(() => _creating.remove(tableCode));
   }
 
-  Future<TableSession> _createUncached(String tableCode) async {
+  Future<TableSession> _createUncached(String tableCode, {String? previousToken}) async {
     final res = await _dio.post<dynamic>('/api/v1/sessions', data: {
       'tableCode': tableCode,
       'deviceInfo': {'ua': 'flutter-web'},
+      if (previousToken != null) 'previousToken': previousToken,
     });
     final data = ApiEnvelope.unwrap(res);
     final session = TableSession.fromJson(
       <String, dynamic>{...(data as Map).cast<String, dynamic>(), 'tableCode': tableCode},
     );
-    _active = session;
+    if (_selectedCode == tableCode) _active = session;
     await _store.writeSession(session);
     return session;
   }

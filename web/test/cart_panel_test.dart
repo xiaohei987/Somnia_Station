@@ -23,9 +23,6 @@ Dish _dish(String id, String name) => Dish(
       skus: null,
     );
 
-Sku _sku(String id, int price) =>
-    Sku(skuId: id, optionIds: const ['o1', 'o2'], price: price);
-
 Future<ProviderContainer> _pumpPanel(
   WidgetTester tester, {
   required List<CartLine> lines,
@@ -103,10 +100,8 @@ void main() {
 
   testWidgets('不同规格分行：规格文本与规格价独立展示（F-W006/F-W014）', (tester) async {
     final dish = _dish('d1', '水煮鱼');
-    final large = CartLine.fromDish(
-      dish,
-      _sku('d1-large', 6300),
-    );
+    const large = CartLine(dishId: 'd1', skuId: 'd1-large',
+        dishName: '水煮鱼', specNames: ['中辣', '大份'], unitPrice: 6300, quantity: 1);
     final container = await _pumpPanel(
       tester,
       lines: [CartLine.fromDish(dish, null), large],
@@ -114,6 +109,7 @@ void main() {
 
     expect(container.read(cartProvider('t1')).lines.length, 2);
     expect(find.text('水煮鱼'), findsOneWidget); // 无规格行
+    expect(find.text('水煮鱼（中辣 / 大份）'), findsOneWidget);
     expect(find.text('¥58'), findsOneWidget); // 基准价
     expect(find.text('¥63'), findsOneWidget); // 规格实际单价
     expect(find.text('共 2 份'), findsOneWidget);

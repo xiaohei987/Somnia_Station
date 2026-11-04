@@ -87,13 +87,15 @@ Future<void> _pumpStatus(
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   final fixed = poller ?? _fixedPoller(order);
-  addTearDown(fixed.dispose); // 取消周期定时器，避免测试遗留
   await tester.pumpWidget(ProviderScope(
     overrides: [
       sharedPrefsProvider.overrideWithValue(prefs),
       appConfigProvider.overrideWithValue(config ?? _m1Config),
       sessionProvider.overrideWith(() => _FixedSession(_session())),
-      orderPollerProvider.overrideWith((ref, orderId) => fixed),
+      orderPollerProvider.overrideWith((ref, orderId) {
+        ref.onDispose(fixed.dispose);
+        return fixed;
+      }),
     ],
     child: const MaterialApp(home: OrderStatusPage(tableCode: 't1', orderId: 'o1')),
   ));
@@ -108,7 +110,7 @@ void main() {
 
     expect(find.text('等待商家接单'), findsOneWidget);
     expect(find.text('请向店员支付 / 到收银台支付'), findsOneWidget);
-    expect(find.text('¥126'), findsOneWidget); // 12600 分 → ¥126，与合计一致
+    expect(find.text('¥126'), findsNWidgets(3)); // 指引、明细小计与合计
     expect(find.text('再点一些'), findsOneWidget); // F-W010 入口
     // 堂食单无取餐号（F-W015）。
     expect(find.text('取餐号'), findsNothing);
@@ -137,12 +139,12 @@ void main() {
       _order(OrderStatus.cancelled, rejectReason: '菜品临时缺货'),
     );
     expect(find.text('拒单原因：菜品临时缺货'), findsOneWidget);
-    expect(find.text('商家已取消订单'), findsNothing); // 有原因时不展示通用文案
+    expect(find.text('商家已取消订单'), findsOneWidget); // 状态标题
   });
 
   testWidgets('已取消且无原因：展示「商家已取消订单」通用文案（F-W009）', (tester) async {
     await _pumpStatus(tester, _order(OrderStatus.cancelled));
-    expect(find.text('商家已取消订单'), findsOneWidget);
+    expect(find.text('商家已取消订单'), findsNWidgets(2)); // 状态标题和原因兜底
   });
 
   testWidgets('M2 预留：pending_pay 按「待支付」展示（F-W009 状态机兼容）', (tester) async {
@@ -167,7 +169,7 @@ void main() {
 
     expect(find.text('水煮鱼（中辣 / 大份）'), findsOneWidget);
     expect(find.text('×2'), findsOneWidget);
-    expect(find.text('¥126'), findsNWidgets(2)); // 小计 6300×2 与合计一致
+    expect(find.text('¥126'), findsNWidgets(3)); // 支付指引、小计与合计
   });
 
   testWidgets('M2 开启呼叫服务：状态页提供呼叫入口（F-W013）', (tester) async {

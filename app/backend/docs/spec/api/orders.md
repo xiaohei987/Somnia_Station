@@ -89,7 +89,7 @@
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| status | string | `pending_pay` / `pending_accept` / `cooking` / `completed` / `cancelled` |
+| status | string | `pending_pay` / `pending_accept` / `cooking` / `completed` / `cancelled`，或 `pending_all`（待支付和待接单） |
 | page / pageSize | number | 默认 1 / 20，最大 100 |
 | date | string | 本地日期 `YYYY-MM-DD`（按门店时区切日） |
 | keyword | string | 订单号 / 桌号模糊匹配 |
@@ -142,7 +142,7 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| cursor | number | 本次游标，下次请求带上 |
+| cursor | number | 最后一条已返回事件的 ID；没有事件时保持请求游标，客户端须继续读取直至追平 |
 | events[] | array | `{ id, type, orderId, payload, at }` |
 | firstPoll | boolean | `true` 表示首次进入，只给游标不给历史事件 |
 

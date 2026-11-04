@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
 from .. import db, domain, security
-from ..deps import require_merchant
+from ..deps import require_merchant, merchant_from_token
 from ..errors import ApiError, E_NOT_FOUND, E_PARAM, ok
 from ..schemas import RejectBody
 from ..serializers import order_dto
@@ -32,10 +32,14 @@ def list_orders(
     where = ["o.store_id=?"]
     params = [store_id]
     if status:
-        if status not in domain.ALL_STATUS:
+        if status == "pending_all":
+            where.append("o.status IN (?,?)")
+            params.extend([domain.STATUS_PENDING_PAY, domain.STATUS_PENDING_ACCEPT])
+        elif status in domain.ALL_STATUS:
+            where.append("o.status=?")
+            params.append(status)
+        else:
             raise ApiError(E_PARAM, "状态取值非法")
-        where.append("o.status=?")
-        params.append(status)
     if date:
         from ..utils import day_range_utc
 
@@ -53,7 +57,7 @@ def list_orders(
     total_row = db.query_one("SELECT COUNT(*) AS c FROM orders o WHERE " + clause, params)
     total = total_row["c"] if total_row else 0
     rows = db.query_all(
-        "SELECT o.* FROM orders o WHERE " + clause + " ORDER BY o.created_at DESC LIMIT ? OFFSET ?",
+        "SELECT o.* FROM orders o WHERE " + clause + " ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?",
         params + [pageSize, (page - 1) * pageSize],
     )
     return ok({"total": total, "page": page, "pageSize": pageSize,
@@ -117,8 +121,8 @@ def confirm_payment(order_id: str, staff=Depends(require_merchant)):
 
 @router.get("/merchant/stream", summary="SSE 事件推送（M2 实时通道，接口草案 §7 预留）")
 async def stream(request: Request, token: Optional[str] = Query(default=None), since: int = Query(default=0, ge=0)):
-    payload = security.decode_merchant_token(token or (request.headers.get("authorization") or "")[7:])
-    store_id = payload["storeId"]
+    staff = merchant_from_token(token or (request.headers.get("authorization") or "")[7:])
+    store_id = staff["store_id"]
     cursor = since or domain.latest_cursor(store_id)
 
     async def generator():

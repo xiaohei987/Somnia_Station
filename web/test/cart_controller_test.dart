@@ -156,4 +156,18 @@ void main() {
     controller.increment(key); // 售罄禁止增加
     expect(c.read(cartProvider('t1')).lines.single.quantity, 1);
   });
+
+  test('菜品下架后阻止增加，重新上架后恢复', () async {
+    final c = await _container();
+    final dish = _dish('d1');
+    final controller = c.read(cartProvider('t1').notifier);
+    controller.add(dish, null);
+    final key = c.read(cartProvider('t1')).lines.single.key;
+    controller.syncWithMenu(const MenuData(categories: [], dishById: {}));
+    expect(c.read(cartProvider('t1')).hasSoldOut, isTrue);
+    controller.increment(key);
+    expect(c.read(cartProvider('t1')).lines.single.quantity, 1);
+    controller.syncWithMenu(MenuData(categories: const [], dishById: {'d1': dish}));
+    expect(c.read(cartProvider('t1')).hasSoldOut, isFalse);
+  });
 }

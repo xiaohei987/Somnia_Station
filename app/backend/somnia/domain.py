@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import db
+from . import db, specs
 from .errors import (
     ApiError, E_DISH_SOLDOUT, E_NOT_FOUND, E_STATUS_CONFLICT, E_STORE_CLOSED, E_TABLE_DISABLED,
 )
@@ -60,8 +60,9 @@ def list_events(store_id: str, since: int, limit: int = 100) -> Tuple[List[Dict[
             "payload": payload,
             "at": row["created_at"],
         })
-    latest = db.query_one("SELECT COALESCE(MAX(id),0) AS m FROM events WHERE store_id=?", (store_id,))
-    return events, max(cursor, latest["m"] if latest else since)
+    # Never skip events beyond this batch, including when new events arrive
+    # between the query and the response.
+    return events, cursor
 
 
 def latest_cursor(store_id: str) -> int:
@@ -93,7 +94,7 @@ def _log(conn, order_id: str, from_status: str, to_status: str, operator: str, r
 
 # ---------------- 创建订单 ----------------
 def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, note: str,
-                 client_order_no: str = "") -> Dict[str, Any]:
+                 client_order_no: str = "", dining_type: str = "dine_in") -> Dict[str, Any]:
     store = db.query_one("SELECT * FROM stores WHERE id=?", (session_row["store_id"],))
     table = db.query_one("SELECT * FROM dining_tables WHERE id=?", (session_row["table_id"],))
     if not store or not table:
@@ -118,7 +119,7 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
 
     # 合并同菜品、校验数量
     merged: List[Dict[str, Any]] = []
-    index: Dict[str, int] = {}
+    index: Dict[Tuple[str, str], int] = {}
     for raw in payload_items:
         dish_id = str(raw.get("dishId") or "").strip()
         try:
@@ -129,11 +130,15 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
             raise ApiError(4000, "缺少 dishId")
         if quantity < 1 or quantity > 99:
             raise ApiError(4000, "菜品数量需在 1~99 之间")
-        if dish_id in index:
-            merged[index[dish_id]]["quantity"] += quantity
+        sku_id = str(raw.get('skuId') or '')
+        key = (dish_id, sku_id)
+        if key in index:
+            merged[index[key]]["quantity"] += quantity
+            if merged[index[key]]["quantity"] > 99:
+                raise ApiError(4000, "菜品数量需在 1~99 之间")
         else:
-            index[dish_id] = len(merged)
-            merged.append({"dishId": dish_id, "quantity": quantity, "note": str(raw.get("note") or "")[:200]})
+            index[key] = len(merged)
+            merged.append({"dishId": dish_id, "skuId": sku_id, "quantity": quantity, "note": str(raw.get("note") or "")[:200]})
 
     dishes = {}
     for item in merged:
@@ -145,43 +150,58 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
         if row["status"] != "on":
             raise ApiError(E_DISH_SOLDOUT, "菜品「%s」已下架" % row["name"])
         dishes[item["dishId"]] = row
+        groups, available = specs.for_dish(row)
+        sku = next((s for s in available if s['skuId'] == item['skuId']), None)
+        if (groups and sku is None) or (not groups and item['skuId']):
+            raise ApiError(1005, '所选规格已调整，请重新选择', http_status=409)
+        item['price'] = sku['price'] if sku else row['price_cents']
+        item['specNames'] = sku['names'] if sku else []
 
-    total = sum(dishes[i["dishId"]]["price_cents"] * i["quantity"] for i in merged)
+    total = sum(i['price'] * i["quantity"] for i in merged)
     item_count = sum(i["quantity"] for i in merged)
-    diners = max(1, min(int(diners or 1), 50))
-    note = (note or "")[:300]
+    diners = max(1, min(int(diners or 1), 99))
+    note = (note or "")[:200]
     status = STATUS_PENDING_ACCEPT if store["payment_mode"] == "offline" else STATUS_PENDING_PAY
     now = now_iso()
 
     with db.write() as conn:
         order_id = short_id("o", 10)
         no = _next_order_no(conn, session_row["store_id"])
+        pickup_no = None
+        if dining_type == "takeaway":
+            seq = conn.execute(
+                "SELECT COALESCE(MAX(CAST(SUBSTR(pickup_no, 3) AS INTEGER)), 0) + 1 AS n "
+                "FROM orders WHERE store_id=? AND pickup_no LIKE 'P-%'", (session_row["store_id"],)
+            ).fetchone()["n"]
+            pickup_no = "P-%d" % seq
         conn.execute(
             "INSERT INTO orders (id, no, store_id, table_id, table_session_id, status, diners, note, total_cents,"
-            " item_count, reject_reason, client_order_no, created_at, paid_at, updated_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,'',?,?,NULL,?)",
+            " item_count, reject_reason, client_order_no, created_at, paid_at, updated_at, dining_type, pickup_no)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,'',?,?,NULL,?,?,?)",
             (order_id, no, session_row["store_id"], session_row["table_id"], session_row["id"], status,
-             diners, note, total, item_count, client_order_no, now, now),
+             diners, note, total, item_count, client_order_no, now, now, dining_type, pickup_no),
         )
         for item in merged:
             dish = dishes[item["dishId"]]
             conn.execute(
-                "INSERT INTO order_items (order_id, dish_id, name, price_cents, quantity, subtotal_cents, note)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (order_id, dish["id"], dish["name"], dish["price_cents"], item["quantity"],
-                 dish["price_cents"] * item["quantity"], item["note"]),
+                "INSERT INTO order_items (order_id, dish_id, name, price_cents, quantity, subtotal_cents, note, sku_id, specs_json)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                (order_id, dish["id"], dish["name"], item['price'], item["quantity"],
+                 item['price'] * item["quantity"], item["note"], item['skuId'] or None,
+                 json.dumps(item['specNames'], ensure_ascii=False)),
             )
             conn.execute(
                 "UPDATE dishes SET monthly_sales = monthly_sales + ? WHERE id=?",
                 (item["quantity"], dish["id"]),
             )
         _log(conn, order_id, "", status, "customer")
-        conn.execute("UPDATE dining_tables SET status='dining', updated_at=? WHERE id=?", (now, table["id"]))
+        if dining_type == "dine_in":
+            conn.execute("UPDATE dining_tables SET status='dining', updated_at=? WHERE id=?", (now, table["id"]))
         conn.execute(
             "INSERT INTO events (store_id, type, order_id, payload_json, created_at) VALUES (?,?,?,?,?)",
             (session_row["store_id"], "order.created", order_id,
              json.dumps({"orderId": order_id, "no": no, "tableName": table["name"], "status": status,
-                         "total": total}, ensure_ascii=False), now),
+                         "total": total, "diningType": dining_type, "pickupNo": pickup_no}, ensure_ascii=False), now),
         )
         conn.execute(
             "INSERT INTO usage_logs (store_id, table_id, event, payload, created_at) VALUES (?,?,?,?,?)",
@@ -271,7 +291,7 @@ def stats_summary(store_id: str, day: Optional[str] = None) -> Dict[str, Any]:
             continue
         if row["status"] == STATUS_COMPLETED:
             completed += 1
-        if row["paid_at"] or row["status"] in (STATUS_PENDING_ACCEPT, STATUS_COOKING, STATUS_COMPLETED):
+        if row["paid_at"]:
             revenue += row["total_cents"]
             paid_orders += 1
     return {
@@ -329,7 +349,8 @@ def stats_revenue(store_id: str, date_from: str, date_to: str) -> Dict[str, Any]
         if row["status"] == STATUS_CANCELLED:
             bucket["cancelledCount"] += 1
             continue
-        bucket["revenue"] += row["total_cents"]
+        if row["paid_at"]:
+            bucket["revenue"] += row["total_cents"]
     series = [{"date": d, **buckets[d]} for d in sorted(buckets)]
     return {
         "from": date_from,

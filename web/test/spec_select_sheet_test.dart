@@ -56,6 +56,20 @@ Future<void> _pumpSheet(
 }
 
 void main() {
+  testWidgets('可取消选择以切换不兼容的规格组合', (tester) async {
+    await _pumpSheet(tester, onAdd: (_) {});
+    await tester.tap(find.text('不辣'));
+    await tester.pump();
+    await tester.tap(find.text('小份'));
+    await tester.pump();
+    await tester.tap(find.text('不辣'));
+    await tester.pump();
+    await tester.tap(find.text('中辣'));
+    await tester.pump();
+    await tester.tap(find.text('大份（+¥5）'));
+    await tester.pump();
+    expect(find.text('¥63'), findsOneWidget);
+  });
   testWidgets('必选规格未选完时禁止加购（F-W014）', (tester) async {
     Sku? added;
     await _pumpSheet(tester, onAdd: (sku) => added = sku);

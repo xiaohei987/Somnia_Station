@@ -72,9 +72,9 @@ class _MenuPageState extends ConsumerState<MenuPage> {
                           fontSize: 15, color: AppColors.textSecondary)),
                   const SizedBox(height: AppSpacing.xl),
                   FilledButton.icon(
-                    onPressed: () => context.go('/'),
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('重新扫码'),
+                    onPressed: knownTableIssue ? () => context.go('/') : retry,
+                    icon: Icon(knownTableIssue ? Icons.qr_code_scanner : Icons.refresh),
+                    label: Text(knownTableIssue ? '重新扫码' : '重试'),
                   ),
                 ],
               ),
@@ -109,6 +109,7 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
   @override
   void initState() {
     super.initState();
+    _searchController.text = ref.read(menuSearchProvider);
     _scrollController.addListener(_onScroll);
   }
 
@@ -248,6 +249,7 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
                         icon: const Icon(Icons.clear,
                             size: 18, color: AppColors.textTertiary),
                         onPressed: () {
+                          _searchDebounce?.cancel();
                           _searchController.clear();
                           ref.read(menuSearchProvider.notifier).state = '';
                         },
@@ -358,7 +360,8 @@ class _CategoryListView extends StatelessWidget {
               itemCount: menu.categories.length,
               itemBuilder: (_, i) {
                 final category = menu.categories[i];
-                final selected = category.id == activeCategory;
+                final selected = category.id == activeCategory ||
+                    (activeCategory.isEmpty && i == 0);
                 // 选中态 = 白色圆角胶囊 + 橙色加粗文字（替代原 3px 左边框）。
                 return InkWell(
                   onTap: () => onCategoryTap(category.id),

@@ -13,7 +13,7 @@ class CheckoutState {
   bool get idle => !notifying && !notified;
 }
 
-/// 结账控制器：通过呼叫服务接口（type = checkout）通知商家前来结账。
+/// 结账控制器：通过呼叫服务接口（kind = bill）通知商家前来结账。
 /// 通知成功后本会话内标记已通知（按钮禁用）；刷新页面可重新呼叫。
 class CheckoutController extends FamilyNotifier<CheckoutState, String> {
   @override
@@ -28,7 +28,7 @@ class CheckoutController extends FamilyNotifier<CheckoutState, String> {
       await ref.read(sessionManagerProvider).ensure(arg);
       await ref.read(apiClientProvider).post<dynamic>(
         '/api/v1/service-calls',
-        data: {'type': 'checkout'},
+        data: {'kind': 'bill'},
       );
       state = const CheckoutState(notifying: false, notified: true);
     } catch (_) {

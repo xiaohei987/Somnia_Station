@@ -30,18 +30,20 @@ def require_merchant(request: Request):
     if not token:
         raise ApiError(E_AUTH, "缺少登录凭据，请先登录")
     payload = security.decode_merchant_token(token)
+    security.validate_merchant_session(payload)
     staff = db.query_one("SELECT * FROM staff WHERE id=?", (payload.get("sub"),))
     if not staff or not staff["active"]:
-        raise ApiError(E_AUTH, "账号不存在或已停用")
+        raise ApiError(E_AUTH, "账号不存在或已停用", {"reason": "account_disabled"})
     return staff
 
 
 def merchant_from_token(token: str):
     """给 <img src>、EventSource 这类无法自定义 header 的场景用。"""
     payload = security.decode_merchant_token((token or "").strip())
+    security.validate_merchant_session(payload)
     staff = db.query_one("SELECT * FROM staff WHERE id=?", (payload.get("sub"),))
     if not staff or not staff["active"]:
-        raise ApiError(E_AUTH, "账号不存在或已停用")
+        raise ApiError(E_AUTH, "账号不存在或已停用", {"reason": "account_disabled"})
     return staff
 
 

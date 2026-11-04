@@ -277,32 +277,38 @@ class MockAdapter implements HttpClientAdapter {
           },
       ];
 
-  // ---------- 呼叫服务（F-W013；type=checkout 为结账呼叫，2026-11-02） ----------
+  // ---------- 呼叫服务（F-W013；kind=bill 为结账呼叫，2026-11-04 对齐后端契约） ----------
 
   Map<String, dynamic> _callService(RequestOptions options) {
     final tableCode = _tableCodeOf(_requireToken(options));
     final body = _decode(options);
-    final type = (body['type'] as String?) ?? 'call'; // call 普通呼叫 / checkout 结账
-    final isCheckout = type == 'checkout';
+    // kind：service 普通呼叫 / bill 结账呼叫（与后端 ServiceCallCreate 一致）。
+    final kind = (body['kind'] as String?) ?? 'service';
+    final isBill = kind == 'bill';
     final now = DateTime.now().millisecondsSinceEpoch;
     // 结账与普通呼叫分别冷却，互不挤占（呼叫服务员 ≠ 呼叫结账）。
-    final last = isCheckout ? _lastCheckoutAt[tableCode] : _lastCallAt[tableCode];
+    final last = isBill ? _lastCheckoutAt[tableCode] : _lastCallAt[tableCode];
     if (last != null && now - last < 60 * 1000) {
+      // 1007 = 后端 E_COOLDOWN（操作过于频繁）。
       throw _MockError(
-          1006, isCheckout ? '结账通知已发送，请稍候' : '呼叫太频繁，请稍后再试');
+          1007, isBill ? '结账通知已发送，请稍候' : '呼叫太频繁，请稍后再试');
     }
-    if (isCheckout) {
+    if (isBill) {
       _lastCheckoutAt[tableCode] = now;
     } else {
       _lastCallAt[tableCode] = now;
     }
     _callSeq++;
+    // 响应结构对齐后端 service_call_dto（+ cooldownSeconds）。
     return {
-      'callId': 'sc20261101${_callSeq.toString().padLeft(3, '0')}',
-      'type': type,
+      'id': 'sc20261101${_callSeq.toString().padLeft(3, '0')}',
+      'kind': kind,
+      'status': 'pending',
       'table': _tableRow(tableCode),
+      'note': '',
       'cooldownSeconds': 60,
       'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'resolvedAt': null,
     };
   }
 
