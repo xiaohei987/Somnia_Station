@@ -1,16 +1,23 @@
 # 商家端 · 接口文档（Spec · API）
 
-## 当前状态：草案阶段
+## 当前状态：正式接口已可用
 
-接口的**草案**统一维护在：[docs/prd/prd-api-draft.md](../../../docs/prd/prd-api-draft.md)。
+正式接口文档（与后端实现同步）：[`backend/docs/spec/api/`](../../../../backend/docs/spec/api/README.md)，在线可交互：`http://<host>:8000/api/docs`。
 
-待后端技术选型（总体 PRD Q5）确定且接口评审通过后，本目录承接**正式接口文档**（按模块拆分，一模块一文档），商家端使用草案中「角色 = 商家」的接口（含店长专属接口，见草案各表的角色列）。
+历史草案：[docs/prd/prd-api-draft.md](../../../../docs/prd/prd-api-draft.md)（已被正式文档覆盖）。
 
-## 接口文档索引（待建立）
+商家端使用「角色 = 商家」的接口（含店长专属接口，见正式文档各表的鉴权列，服务端强制 `4030` 鉴权失败）。
 
-| 模块 | 文档 | 状态 |
+## 接口文档索引
+
+| 模块 | 正式文档 | 状态 |
 | --- | --- | --- |
-| （示例）商家登录 | `auth.md`（待创建） | 未开始 |
+| 登录与登录态 | [`backend/docs/spec/api/auth.md`](../../../../backend/docs/spec/api/auth.md) | 已实现 |
+| 订单列表/详情/接单/拒单/完成/事件轮询 | [`backend/docs/spec/api/orders.md`](../../../../backend/docs/spec/api/orders.md) | 已实现 |
+| 门店设置/桌台/二维码/菜品/分类/上传/呼叫 | [`backend/docs/spec/api/merchant.md`](../../../../backend/docs/spec/api/merchant.md) | 已实现 |
+| 营业统计 | [`backend/docs/spec/api/stats.md`](../../../../backend/docs/spec/api/stats.md) | 已实现 |
+
+> 本端如需二次拆解（一模块一文档 + Flutter 侧 dio 封装约定、错误码映射表），按下方模板在本目录创建，勿复制事实到两处。
 
 ## 接口文档模板
 

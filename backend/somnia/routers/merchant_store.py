@@ -1,0 +1,205 @@
+"""商家端门店设置、桌台管理与桌台二维码。"""
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import Response
+
+from .. import db, qr
+from ..deps import client_base_url, require_manager, require_merchant, require_merchant_flexible
+from ..errors import ApiError, E_NOT_FOUND, E_PARAM, E_TABLE_DUP, ok
+from ..schemas import StoreUpdate, TableCreate, TableUpdate
+from ..serializers import category_dto, store_dto, table_dto
+from ..utils import now_iso, short_id
+
+router = APIRouter()
+
+
+# ---------------- 门店 ----------------
+@router.get("/merchant/store", summary="门店信息")
+def get_store(staff=Depends(require_merchant)):
+    store = db.query_one("SELECT * FROM stores WHERE id=?", (staff["store_id"],))
+    if not store:
+        raise ApiError(E_NOT_FOUND, "门店不存在")
+    return ok(store_dto(store, with_all=True))
+
+
+@router.put("/merchant/store", summary="修改门店信息（店长）")
+def update_store(body: StoreUpdate, staff=Depends(require_manager)):
+    store = db.query_one("SELECT * FROM stores WHERE id=?", (staff["store_id"],))
+    if not store:
+        raise ApiError(E_NOT_FOUND, "门店不存在")
+    mapping = {
+        "name": "name", "announcement": "announcement", "openTime": "open_time", "closeTime": "close_time",
+        "themeColor": "theme_color", "defaultDiners": "default_diners", "paymentMode": "payment_mode",
+        "phone": "phone", "address": "address",
+    }
+    sets = {}
+    for field, column in mapping.items():
+        value = getattr(body, field, None)
+        if value is not None:
+            sets[column] = value
+    if not sets:
+        raise ApiError(E_PARAM, "没有需要更新的字段")
+    sets["updated_at"] = now_iso()
+    assignments = ", ".join("%s=?" % k for k in sets)
+    db.execute("UPDATE stores SET %s WHERE id=?" % assignments, tuple(sets.values()) + (staff["store_id"],))
+    return ok(store_dto(db.query_one("SELECT * FROM stores WHERE id=?", (staff["store_id"],)), with_all=True))
+
+
+# ---------------- 桌台 ----------------
+def _pick_base(request: Request, base: Optional[str]) -> str:
+    """二维码里写哪个地址：优先显式传入（线上/局域网 IP 由前端选），否则按请求 Host 推断。"""
+    value = (base or "").strip()
+    if value:
+        if not value.startswith(("http://", "https://")):
+            raise ApiError(E_PARAM, "地址前缀需以 http:// 或 https:// 开头")
+        return value.rstrip("/")
+    return client_base_url(request)
+
+
+def _dining_url(request: Request, table_code: str, base: Optional[str] = None) -> str:
+    return "%s/t/%s" % (_pick_base(request, base), table_code)
+
+
+@router.get("/merchant/tables", summary="桌台列表（含空闲/就餐中与未完结订单数）")
+def list_tables(status: Optional[str] = Query(default=None), staff=Depends(require_merchant)):
+    sql = "SELECT * FROM dining_tables WHERE store_id=?"
+    params = [staff["store_id"]]
+    if status in ("free", "dining"):
+        sql += " AND status=?"
+        params.append(status)
+    sql += " ORDER BY sort, created_at"
+    rows = db.query_all(sql, params)
+    return ok({"list": [table_dto(r) for r in rows], "total": len(rows)})
+
+
+@router.post("/merchant/tables", summary="新增桌台（店长）")
+def create_table(body: TableCreate, request: Request, staff=Depends(require_manager)):
+    name = body.name.strip()
+    exists = db.query_one("SELECT 1 FROM dining_tables WHERE store_id=? AND name=?", (staff["store_id"], name))
+    if exists:
+        raise ApiError(E_TABLE_DUP, "桌号「%s」已存在" % name)
+    code = (body.tableCode or "").strip() or short_id("t-", 8)
+    if db.query_one("SELECT 1 FROM dining_tables WHERE table_code=?", (code,)):
+        raise ApiError(E_TABLE_DUP, "桌台码已被占用，请更换")
+    now = now_iso()
+    table_id = short_id("tb", 8)
+    sort = body.sort if body.sort is not None else (
+        (db.query_one("SELECT COALESCE(MAX(sort),0) AS m FROM dining_tables WHERE store_id=?", (staff["store_id"],))["m"] or 0) + 1
+    )
+    db.execute(
+        "INSERT INTO dining_tables (id, store_id, name, table_code, seats, status, enabled, sort, created_at, updated_at)"
+        " VALUES (?,?,?,?,?,'free',1,?,?,?)",
+        (table_id, staff["store_id"], name, code, body.seats or 4, sort, now, now),
+    )
+    row = db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,))
+    data = table_dto(row)
+    data["diningUrl"] = _dining_url(request, row["table_code"])
+    return ok(data)
+
+
+@router.put("/merchant/tables/{table_id}", summary="编辑桌台（店长）")
+def update_table(table_id: str, body: TableUpdate, staff=Depends(require_manager)):
+    table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
+    if not table:
+        raise ApiError(E_NOT_FOUND, "桌台不存在")
+    sets = {}
+    if body.name is not None:
+        dup = db.query_one(
+            "SELECT 1 FROM dining_tables WHERE store_id=? AND name=? AND id<>?", (staff["store_id"], body.name.strip(), table_id)
+        )
+        if dup:
+            raise ApiError(E_TABLE_DUP, "桌号「%s」已存在" % body.name.strip())
+        sets["name"] = body.name.strip()
+    if body.seats is not None:
+        sets["seats"] = body.seats
+    if body.sort is not None:
+        sets["sort"] = body.sort
+    if body.enabled is not None:
+        sets["enabled"] = 1 if body.enabled else 0
+        if not body.enabled:
+            sets["status"] = "free"
+    if body.status is not None:
+        sets["status"] = body.status
+    if not sets:
+        raise ApiError(E_PARAM, "没有需要更新的字段")
+    sets["updated_at"] = now_iso()
+    assignments = ", ".join("%s=?" % k for k in sets)
+    db.execute("UPDATE dining_tables SET %s WHERE id=?" % assignments, tuple(sets.values()) + (table_id,))
+    return ok(table_dto(db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,))))
+
+
+@router.delete("/merchant/tables/{table_id}", summary="停用桌台（店长，软删除）")
+def disable_table(table_id: str, staff=Depends(require_manager)):
+    table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
+    if not table:
+        raise ApiError(E_NOT_FOUND, "桌台不存在")
+    db.execute("UPDATE dining_tables SET enabled=0, status='free', updated_at=? WHERE id=?", (now_iso(), table_id))
+    return ok({"disabled": table_id})
+
+
+@router.post("/merchant/tables/{table_id}/release", summary="桌台释放（结账离店）")
+def release_table(table_id: str, staff=Depends(require_merchant)):
+    table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
+    if not table:
+        raise ApiError(E_NOT_FOUND, "桌台不存在")
+    db.execute("UPDATE dining_tables SET status='free', updated_at=? WHERE id=?", (now_iso(), table_id))
+    return ok(table_dto(db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,))))
+
+
+@router.post("/merchant/tables/{table_id}/qrcode/regenerate", summary="重新生成桌台码（店长，旧码立即失效）")
+def regenerate_code(table_id: str, request: Request, staff=Depends(require_manager)):
+    table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
+    if not table:
+        raise ApiError(E_NOT_FOUND, "桌台不存在")
+    new_code = short_id("t-", 10)
+    db.execute("UPDATE dining_tables SET table_code=?, updated_at=? WHERE id=?", (new_code, now_iso(), table_id))
+    row = db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,))
+    data = table_dto(row)
+    data["diningUrl"] = _dining_url(request, new_code)
+    return ok(data)
+
+
+@router.get("/merchant/tables/{table_id}/qrcode", summary="桌台二维码（内容 + 可直接渲染的 SVG）")
+def table_qrcode(table_id: str, request: Request, base: Optional[str] = Query(default=None, description="二维码里写入的地址前缀"),
+                 staff=Depends(require_manager)):
+    table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
+    if not table:
+        raise ApiError(E_NOT_FOUND, "桌台不存在")
+    url = _dining_url(request, table["table_code"], base)
+    base_url = "%s/api/v1/merchant/tables/%s/qrcode" % (client_base_url(request), table_id)
+    return ok({
+        "tableId": table_id,
+        "tableName": table["name"],
+        "tableCode": table["table_code"],
+        "url": url,
+        "svg": qr.render_svg(url, scale=8),
+        "pngUrl": base_url + ".png",
+        "svgUrl": base_url + ".svg",
+        "baseUsed": url.rsplit("/t/", 1)[0],
+    })
+
+
+@router.get("/merchant/tables/{table_id}/qrcode.png", summary="桌台二维码 PNG（打印 / 存相册）")
+def table_qrcode_png(table_id: str, request: Request, scale: int = Query(default=12, ge=4, le=40),
+                     base: Optional[str] = Query(default=None), token: Optional[str] = Query(default=None)):
+    staff = require_merchant_flexible(request, token)
+    table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
+    if not table:
+        raise ApiError(E_NOT_FOUND, "桌台不存在")
+    url = _dining_url(request, table["table_code"], base)
+    return Response(content=qr.render_png(url, scale=scale), media_type="image/png",
+                    headers={"Content-Disposition": 'inline; filename="table-%s.png"' % table["table_code"]})
+
+
+@router.get("/merchant/tables/{table_id}/qrcode.svg", summary="桌台二维码 SVG")
+def table_qrcode_svg(table_id: str, request: Request, base: Optional[str] = Query(default=None),
+                     token: Optional[str] = Query(default=None)):
+    staff = require_merchant_flexible(request, token)
+    table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
+    if not table:
+        raise ApiError(E_NOT_FOUND, "桌台不存在")
+    url = _dining_url(request, table["table_code"], base)
+    return Response(content=qr.render_svg(url, scale=10), media_type="image/svg+xml")

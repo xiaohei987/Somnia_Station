@@ -18,3 +18,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-11-01 | 初始化文档体系，创建本变更目录 | 仓库初始化 | 全部文档 | — |
 | 2026-11-01 | PRD v0.2：菜品管理新增规格组配置（M1，FR-M17 / US-M004）；订单管理新增用餐方式与取餐号展示（M2，FR-M18 / US-M003）；对应总体 PRD 里程碑调整（M1 加多规格、M2 加打包自取） | 产品决策：多规格进 M1、打包自取进 M2 | prd-merchant-app.md、prd-overview.md、prd-api-draft.md | xiaoheiyaya |
+| 2026-11-01 | 后端正式接口文档落地（`backend/docs/spec/api/`），商家端可按契约开发。相关口径：接单即确认收款（线下模式 `paidAt`）、拒单必填原因（`1006` 状态冲突语义）、`GET /merchant/orders/events?since=` 事件轮询、`GET /merchant/orders/summary` 角标、二维码 `?base=` 覆盖与 PNG/SVG 直出、店长/店员服务端鉴权（`4030`） | 接口草案已实现为可联调服务（`backend/`） | 商家端 `spec/api/`、订单/菜品/桌台/门店/统计功能文档 | — |
+| 2026-11-01 | 商家工作台 H5 参考实现已随后端提供（`backend/static/merchant/`，手机可用），可作为 Flutter App 的交互与验收参照 | Flutter 工程开始前先跑通真机接单流程 | 商家端交互验收标准、ADR-0001 D5（提醒机制）验证 | — |
+| 2026-11-01 | 确认「出餐完成不自动释放桌台」，需商家显式「释放桌台」（结账离店） | 顾客可能加菜，出餐≠离店（PRD §4 主流程） | 桌台状态语义、US-M005 | — |
+| 2026-11-04 | 合并 app 分支：变更文档采用 `changes/` 目录（本文件）作为唯一登记入口，app 分支在旧 `changes.md` 上的 3 条登记（后端接口文档落地 / H5 参考实现 / 桌台释放口径）并入本表，删除 `app/docs/spec/changes.md` | 恢复单一登记入口，消除 `changes.md` 与 `changes/` 并存的二义性 | README.md、本目录、app/docs/spec/changes.md（删除）、app/docs/spec/api/README.md | ZCode（AI 代拟，合并冲突处理） |
