@@ -5,7 +5,7 @@ Somnia Station · 堂食扫码点餐系统
 
 1) SomniaStation-Setup-0.1.0.exe   ← 推荐：门店电脑双击安装
    · 选择安装位置 → 勾选「开机自启」「放行防火墙 8000 端口」→ 开始安装
-   · 完成后自动打开浏览器，页面就是本店每张桌的二维码
+   · 完成后自动打开浏览器，页面进入商家工作台
    · 不装 Python、不装数据库，目标电脑零依赖
    · 卸载：设置 → 应用 → Somnia Station，或开始菜单里的「卸载」
    · 静默安装：SomniaStation-Setup-0.1.0.exe /silent /dir=D:\SomniaStation
@@ -15,13 +15,13 @@ Somnia Station · 堂食扫码点餐系统
 
 安装/解压后怎么用
 ------------------
-电脑本机：http://127.0.0.1:8000/        （桌台二维码总览）
-手机访问：http://<电脑IP>:8000/         （手机与电脑连同一 Wi-Fi）
+电脑本机：http://127.0.0.1:8000/m/      （商家工作台）
+手机访问：http://<电脑IP>:8000/m/       （手机与电脑连同一 Wi-Fi）
 顾客点餐：http://<电脑IP>:8000/t/<桌台码>   ← 扫二维码自动进入
 商家工作台：http://<电脑IP>:8000/m/
 接口文档：http://127.0.0.1:8000/api/docs
 
-演示账号：店长 manager / manager123    店员 staff / staff123
+演示账号：统一商家账号 manager / manager123
 演示桌台码：t-a1b2c3（3号桌） 等 6 张桌
 
 手机上「装」工作台（PWA，不用应用商店）
@@ -43,7 +43,7 @@ Somnia Station · 堂食扫码点餐系统
 1) 确认手机与电脑在同一 Wi-Fi（酒店/公司网的 AP 隔离会拦）
 2) 用管理员 PowerShell 放行端口：
    New-NetFirewallRule -DisplayName "Somnia Station 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
-3) 二维码里的地址必须是你手机能打开的地址：在工作台「桌台 → 二维码」里
-   选局域网地址后「重新生成」再打印；用 127.0.0.1 生成的码手机一定打不开
+3) 二维码里的地址必须是手机能打开的地址：用局域网地址打开工作台，或配置
+   SOMNIA_PUBLIC_BASE_URL，然后重新获取并打印二维码；127.0.0.1 不能供手机访问
 
-更多：app/backend/docs/install-package.md 、 app/backend/docs/deploy-on-phone.md
+更多：docs/install-package.md 、 docs/deploy-on-phone.md（仓库文档中心）

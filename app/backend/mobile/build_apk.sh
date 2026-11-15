@@ -25,10 +25,10 @@ echo "[2/7] 链接资源 + 生成 R.java (aapt2 link)"
   --manifest AndroidManifest.xml \
   -R build/compiled/res.zip \
   --java build/gen \
-  --min-sdk-version 21 \
+  --min-sdk-version 23 \
   --target-sdk-version 34 \
-  --version-code 1 \
-  --version-name 1.0.0 \
+  --version-code 3 \
+  --version-name 1.1.0 \
   --auto-add-overlay
 
 echo "[3/7] 编译 Java (javac)"
@@ -38,7 +38,7 @@ find src build/gen -name "*.java" > build/sources.txt
 echo "[4/7] 转 dex (d8)"
 find build/classes -name "*.class" > build/classes.txt
 "$JAVA" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
-  --lib "$AJ" --min-api 21 --output build/dex @build/classes.txt
+  --lib "$AJ" --min-api 23 --output build/dex @build/classes.txt
 
 echo "[5/7] 打包 dex 进 APK"
 python - <<'PY'

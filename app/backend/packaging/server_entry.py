@@ -85,7 +85,7 @@ def _our_instance(port: int) -> bool:
 
 def _open_browser(port: int) -> None:
     time.sleep(1.8)
-    webbrowser.open("http://127.0.0.1:%d/" % port)
+    webbrowser.open("http://127.0.0.1:%d/m/" % port)
 
 
 def _stop() -> int:
@@ -142,7 +142,7 @@ def main() -> int:
     if _our_instance(requested):
         print("[init] 服务已在运行，直接打开浏览器")
         if "--no-browser" not in args:
-            webbrowser.open("http://127.0.0.1:%d/" % requested)
+            webbrowser.open("http://127.0.0.1:%d/m/" % requested)
         return 0
 
     port = requested

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
 
 import '../../core/network/api_client.dart';
 import '../../core/network/session_manager.dart';
@@ -29,6 +30,7 @@ class CheckoutController extends FamilyNotifier<CheckoutState, String> {
       await ref.read(apiClientProvider).post<dynamic>(
         '/api/v1/service-calls',
         data: {'kind': 'bill'},
+        options: Options(extra: {'tableCode': arg}),
       );
       state = const CheckoutState(notifying: false, notified: true);
     } catch (_) {

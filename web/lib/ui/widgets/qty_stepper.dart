@@ -15,12 +15,17 @@ class QtyStepper extends StatelessWidget {
     required this.onIncrement,
     required this.onDecrement,
     this.incrementDisabled = false,
+    this.semanticSubject = '',
   });
 
   final int quantity;
   final VoidCallback onIncrement;
   final VoidCallback onDecrement;
   final bool incrementDisabled;
+
+  /// 无障碍语境（如菜名）：+/− 按钮的 semantics 标签带上它，
+  /// 使屏幕阅读器与 Web semantics DOM（ADR-0004 D7）可区分不同菜品的步进钮。
+  final String semanticSubject;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +36,7 @@ class QtyStepper extends StatelessWidget {
           icon: Icons.remove,
           filled: false,
           onTap: onDecrement,
+          label: '减少$semanticSubject数量',
         ),
         SizedBox(
           width: 28,
@@ -49,6 +55,7 @@ class QtyStepper extends StatelessWidget {
           filled: true,
           enabled: !incrementDisabled,
           onTap: incrementDisabled ? null : onIncrement,
+          label: '增加$semanticSubject数量',
         ),
       ],
     );
@@ -60,14 +67,20 @@ class QtyStepper extends StatelessWidget {
     required bool filled,
     bool enabled = true,
     VoidCallback? onTap,
+    required String label,
   }) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.sm),
-        child: PressScale(
-          child: StepRoundButton(icon: icon, filled: filled, enabled: enabled),
+    // Semantics(button) 让 GestureDetector 的点按进入 semantics DOM（ADR-0004 D7）。
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: PressScale(
+            child: StepRoundButton(icon: icon, filled: filled, enabled: enabled),
+          ),
         ),
       ),
     );

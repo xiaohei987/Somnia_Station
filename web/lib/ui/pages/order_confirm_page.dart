@@ -10,6 +10,7 @@ import '../../core/widgets/async_view.dart';
 import '../../core/widgets/toast.dart';
 import '../../features/cart/cart_controller.dart';
 import '../../features/cart/cart_models.dart';
+import '../../features/menu/menu_providers.dart';
 import '../../features/order/order_models.dart';
 import '../../features/order/submit_controller.dart';
 import '../../features/session/dining_mode.dart';
@@ -93,7 +94,10 @@ class _ConfirmBody extends ConsumerWidget {
     final cart = ref.watch(cartProvider(tableCode));
     final config = ref.watch(appConfigProvider);
     final submitting = ref.watch(submitProvider(tableCode)) == SubmitPhase.submitting;
-    final blocked = !session.storeOpen || cart.hasSoldOut;
+    final submitter = ref.read(submitProvider(tableCode).notifier);
+    final pending = submitter.pendingCart;
+    final needsReconciliation = submitter.pendingSessionMismatch;
+    final blocked = needsReconciliation || (pending == null && (!session.storeOpen || !session.tableEnabled || cart.hasSoldOut || cart.hasPriceChanges));
 
     return Scaffold(
       appBar: AppBar(
@@ -109,13 +113,35 @@ class _ConfirmBody extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
-          _ItemsCard(cart: cart),
-          if (config.enableTakeaway) ...[
+          _ItemsCard(cart: pending ?? cart),
+          if (pending != null && !needsReconciliation) ...[
+            const SizedBox(height: AppSpacing.md),
+            _BlockBanner(icon: Icons.sync_problem, text: '上次提交结果尚未确认，将核查原订单（${formatFen(pending.totalFen)}）'),
+          ],
+          if (needsReconciliation) ...[
+            const SizedBox(height: AppSpacing.md),
+            const _BlockBanner(icon: Icons.sync_problem, text: '上次下单结果无法自动核对，请联系商家确认，避免重复下单'),
+            TextButton(
+              onPressed: () async {
+                final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+                  title: const Text('确认已核对订单'),
+                  content: const Text('请先向商家确认上次订单是否已创建。确认后才能清除待核查记录并继续点单。'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('返回')),
+                    FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('已与商家核对')),
+                  ],
+                ));
+                if (confirmed == true) await submitter.clearReconciledAttempt();
+              },
+              child: const Text('已联系商家核对'),
+            ),
+          ],
+          if (pending == null && config.enableTakeaway) ...[
             const SizedBox(height: AppSpacing.md),
             _DiningTypeCard(value: diningType, onChanged: onDiningTypeChanged),
           ],
           const SizedBox(height: AppSpacing.md),
-          _FieldsCard(
+          if (pending == null) _FieldsCard(
             dinersController: dinersController,
             noteController: noteController,
             dinersHidden: diningType == DiningType.takeaway, // 打包单不要求人数（F-W015）
@@ -124,12 +150,20 @@ class _ConfirmBody extends ConsumerWidget {
             const SizedBox(height: AppSpacing.md),
             _BlockBanner(icon: Icons.store, text: '门店未营业，暂时无法下单'),
           ],
+          if (!session.tableEnabled) ...[
+            const SizedBox(height: AppSpacing.md),
+            const _BlockBanner(icon: Icons.event_busy, text: '该桌台已停用，请联系商家'),
+          ],
           if (cart.hasSoldOut) ...[
             const SizedBox(height: AppSpacing.md),
             const _BlockBanner(
               icon: Icons.report,
               text: '购物车中含已售罄菜品，请返回购物车移除后再提交',
             ),
+          ],
+          if (cart.hasPriceChanges) ...[
+            const SizedBox(height: AppSpacing.md),
+            const _BlockBanner(icon: Icons.price_change, text: '价格已变动，请返回购物车确认新价格'),
           ],
         ],
       ),
@@ -153,7 +187,7 @@ class _ConfirmBody extends ConsumerWidget {
                         style: TextStyle(
                             fontSize: 12, color: AppColors.textTertiary)),
                     Text(
-                      formatFen(cart.totalFen),
+                      formatFen((pending ?? cart).totalFen),
                       style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
@@ -167,14 +201,14 @@ class _ConfirmBody extends ConsumerWidget {
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
-                    onPressed: blocked || submitting || cart.isEmpty
+                    onPressed: blocked || submitting || (cart.isEmpty && pending == null)
                         ? null
                         : () => _submit(context, ref, cart),
                     child: submitting
                         ? const SizedBox(
                             width: 20, height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Text('提交订单'),
+                        : Text(pending == null || needsReconciliation ? '提交订单' : '核查上次订单'),
                   ),
                 ),
               ],
@@ -188,7 +222,7 @@ class _ConfirmBody extends ConsumerWidget {
   Future<void> _submit(BuildContext context, WidgetRef ref, CartState cart) async {
     // 就餐人数校验：正整数 1–99（打包自取单不要求，F-W007 / F-W015）。
     int? diners;
-    if (diningType != DiningType.takeaway) {
+    if (ref.read(submitProvider(tableCode).notifier).pendingCart == null && diningType != DiningType.takeaway) {
       final raw = dinersController.text.trim();
       final parsed = int.tryParse(raw);
       if (parsed == null || parsed < 1 || parsed > 99) {
@@ -198,8 +232,18 @@ class _ConfirmBody extends ConsumerWidget {
       diners = parsed;
     }
     try {
+      var refreshedCart = cart;
+      if (ref.read(submitProvider(tableCode).notifier).pendingCart == null) {
+        final menu = await ref.read(menuRepositoryProvider).getMenu(tableCode);
+        ref.read(cartProvider(tableCode).notifier).syncWithMenu(menu);
+        refreshedCart = ref.read(cartProvider(tableCode));
+        if (refreshedCart.hasSoldOut || refreshedCart.hasPriceChanges) {
+          if (context.mounted) showToast(context, '菜品或价格已变化，请返回购物车处理', type: ToastType.error);
+          return;
+        }
+      }
       final order = await ref.read(submitProvider(tableCode).notifier).submit(
-            cart: cart,
+            cart: refreshedCart,
             diners: diners,
             note: _noteText,
             diningType: diningType,
@@ -211,9 +255,17 @@ class _ConfirmBody extends ConsumerWidget {
       if (!context.mounted) return;
       // 失败：明确提示原因（服务端 message 优先），购物车保留（F-W008）。
       showToast(context, describeError(e), type: ToastType.error);
+      if (errorCodeOf(e) == 1008 || errorCodeOf(e) == 1001 || errorCodeOf(e) == 1005) {
+        try {
+          final menu = await ref.read(menuRepositoryProvider).getMenu(tableCode);
+          ref.read(cartProvider(tableCode).notifier).syncWithMenu(menu);
+        } catch (_) {
+          if (context.mounted) showToast(context, '菜单未同步，请检查网络并重试', type: ToastType.error);
+        }
+      }
       // 1003 桌台已停用：提示并引导重新扫码（F-W008，回 F-W001 入口页）。
       if (errorCodeOf(e) == 1003) {
-        context.go('/');
+        if (context.mounted) context.go('/');
       }
     }
   }

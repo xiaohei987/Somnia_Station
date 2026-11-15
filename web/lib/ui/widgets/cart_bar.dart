@@ -44,7 +44,11 @@ class CartBar extends ConsumerWidget {
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: cart.isEmpty ? null : onOpenCart,
-              child: PressScale(
+              child: Semantics(
+                // Semantics(button) 暴露到 semantics DOM（ADR-0004 D7，屏幕阅读器可用）。
+                button: true,
+                label: '打开购物车',
+                child: PressScale(
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -95,6 +99,7 @@ class CartBar extends ConsumerWidget {
                   ],
                 ),
               ),
+            ),
             ),
             const SizedBox(width: 10),
             Expanded(

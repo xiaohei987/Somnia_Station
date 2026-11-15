@@ -17,6 +17,7 @@ const _mockConfig = AppConfig(
   pollInterval: Duration(seconds: 5),
   enableTakeaway: true,
   enableCallService: true,
+  forceMock: true, // ADR-0004：mock 仅在显式开启时启用（旧语义 baseUrl 空 = mock 已废除）
 );
 
 Future<ProviderContainer> _setup(String tableCode) async {

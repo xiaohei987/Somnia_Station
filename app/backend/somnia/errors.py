@@ -10,16 +10,17 @@ E_OK = 0
 E_PARAM = 4000            # 参数错误（缺字段、格式非法）
 E_AUTH = 4010             # 未认证 / token 无效
 E_SESSION_EXPIRED = 4011  # 桌台会话过期或已失效
-E_FORBIDDEN = 4030        # 无权限（店员调店长接口）
+E_FORBIDDEN = 4030        # 无权限（如测试工具越权、测试门店禁止真实收款）
 E_NOT_FOUND = 4040        # 资源不存在
 E_TABLE_INVALID = 4041    # 桌台码无效
 E_DISH_SOLDOUT = 1001     # 菜品已售罄 / 已下架
 E_STORE_CLOSED = 1002     # 门店未营业
 E_TABLE_DISABLED = 1003   # 桌台已停用
 E_TABLE_DUP = 1004        # 桌号已存在
-E_DUP_SUBMIT = 1005       # 重复提交（幂等命中）
+E_SPEC_INVALID = 1005     # 所选规格失效
 E_STATUS_CONFLICT = 1006  # 订单状态不允许该操作
 E_COOLDOWN = 1007         # 操作过于频繁（呼叫服务冷却）
+E_PRICE_CHANGED = 1008    # 顾客确认价格与当前价格不一致
 E_SERVER = 5000           # 服务器内部错误
 
 HTTP_STATUS = {
@@ -33,9 +34,10 @@ HTTP_STATUS = {
     E_STORE_CLOSED: 409,
     E_TABLE_DISABLED: 409,
     E_TABLE_DUP: 409,
-    E_DUP_SUBMIT: 200,
+    E_SPEC_INVALID: 409,
     E_STATUS_CONFLICT: 409,
     E_COOLDOWN: 429,
+    E_PRICE_CHANGED: 409,
     E_SERVER: 500,
 }
 

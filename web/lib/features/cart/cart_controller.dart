@@ -38,6 +38,7 @@ class CartController extends FamilyNotifier<CartState, String> {
     final lines = [...state.lines];
     if (index >= 0) {
       final existing = lines[index];
+      if (existing.soldOut || existing.pendingPrice != null) return;
       lines[index] = existing.copyWith(
         quantity: (existing.quantity + 1).clamp(1, maxQuantity),
       );
@@ -52,7 +53,7 @@ class CartController extends FamilyNotifier<CartState, String> {
     final index = state.lines.indexWhere((l) => l.key == key);
     if (index < 0) return;
     final line = state.lines[index];
-    if (line.soldOut || line.quantity >= maxQuantity) return;
+    if (line.soldOut || line.pendingPrice != null || line.quantity >= maxQuantity) return;
     final lines = [...state.lines];
     lines[index] = line.copyWith(quantity: line.quantity + 1);
     _update(lines);
@@ -85,6 +86,29 @@ class CartController extends FamilyNotifier<CartState, String> {
     _store.clearCart(arg);
   }
 
+  /// 只扣除确认成交的原始行；其他后来修改的行继续保留。
+  void removeOrdered(List<CartLine> ordered) {
+    final next = <CartLine>[];
+    for (final line in state.lines) {
+      final matches = ordered.where((item) => item.key == line.key && item.unitPrice == line.unitPrice && item.lineId == line.lineId);
+      if (matches.isEmpty || line.quantity < matches.first.quantity) {
+        next.add(line);
+      } else if (line.quantity > matches.first.quantity) {
+        next.add(line.copyWith(quantity: line.quantity - matches.first.quantity));
+      }
+    }
+    _update(next);
+  }
+
+  void confirmPrice(String key) {
+    _update([
+      for (final line in state.lines)
+        if (line.key == key && !line.soldOut && line.pendingPrice != null)
+          line.copyWith(unitPrice: line.pendingPrice, skuId: line.pendingSkuId, clearPendingPrice: true)
+        else line,
+    ]);
+  }
+
   /// 菜单刷新后同步售罄状态：菜品级 `soldout` → 行内标注「已售罄」。
   void syncWithMenu(MenuData menu) {
     var changed = false;
@@ -93,10 +117,24 @@ class CartController extends FamilyNotifier<CartState, String> {
         () {
           final dish = menu.dishById[line.dishId];
           // 菜单不再包含该菜品表示它已下架，也不能继续提交或增加。
-          final soldOut = dish == null || dish.isSoldout;
-          if (soldOut == line.soldOut) return line;
+          var matches = dish?.skus?.where((sku) => sku.skuId == line.skuId).toList() ?? [];
+          if (matches.isEmpty && line.optionIds.isNotEmpty) {
+            final options = line.optionIds.toSet();
+            matches = dish?.skus?.where((sku) => sku.optionIds.length == options.length && sku.optionIds.toSet().containsAll(options)).toList() ?? [];
+          }
+          if (matches.length > 1) matches = [];
+          final changedNames = dish != null && matches.isNotEmpty && matches.first.skuId != line.skuId &&
+              CartLine.fromDish(dish, matches.first).specNames.join('\u0000') != line.specNames.join('\u0000');
+          final invalidSku = dish != null && (dish.hasSpecs ? matches.isEmpty || changedNames : line.skuId != null);
+          final soldOut = dish == null || dish.isSoldout || invalidSku;
+          final price = soldOut ? null : (dish.hasSpecs ? matches.first.price : dish.price);
+          final replacement = !soldOut && dish.hasSpecs && matches.first.skuId != line.skuId ? matches.first.skuId : null;
+          final pending = price != null && (price != line.unitPrice || replacement != null) ? price : null;
+          final dishName = dish?.name ?? line.dishName;
+          if (soldOut == line.soldOut && pending == line.pendingPrice && replacement == line.pendingSkuId && dishName == line.dishName) return line;
           changed = true;
-          return line.copyWith(soldOut: soldOut);
+          return line.copyWith(soldOut: soldOut, pendingPrice: pending, pendingSkuId: replacement, dishName: dishName,
+              clearPendingPrice: pending == null, clearPendingSkuId: replacement == null);
         }(),
     ];
     if (changed) _update(lines);

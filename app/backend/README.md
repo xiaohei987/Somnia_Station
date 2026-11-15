@@ -2,16 +2,16 @@
 
 堂食扫码点餐系统的服务端。**已完成 MVP 并跑通两端全流程**：顾客扫码点餐 → 商家接单出餐 → 统计沉淀。
 
-- 技术栈与决策记录：[`docs/adr/0001-backend-tech-stack.md`](docs/adr/0001-backend-tech-stack.md)
-- 正式接口文档：[`docs/spec/api/README.md`](docs/spec/api/README.md)
-- 数据模型：[`docs/spec/data-model.md`](docs/spec/data-model.md)
-- **手机使用与部署指南：[`docs/deploy-on-phone.md`](docs/deploy-on-phone.md)**
+- 技术栈与决策记录：[`docs/adr/backend-0001-backend-tech-stack.md`](../../docs/adr/backend-0001-backend-tech-stack.md)
+- 正式接口文档：[`docs/spec/api/README.md`](../../docs/spec/api/README.md)
+- 数据模型：[`docs/spec/data-model.md`](../../docs/spec/data-model.md)
+- **手机使用与部署指南：[`docs/deploy-on-phone.md`](../../docs/deploy-on-phone.md)**
 
 ```
 顾客手机浏览器  ──┐                        ┌── 商家手机（/m/ 工作台）
   扫码 /t/<桌台码> │  ┌──────────────────┐  │   或后续 Flutter App
                   ├─▶│  FastAPI 单进程   │◀─┤   接单 / 菜品 / 桌台 / 统计
-  H5 点餐页        │  │  /api/v1  + H5   │  │
+  顾客端 Flutter Web│  │  /api/v1 + 静态托管│  │
                   └─▶│  SQLite (WAL)    │◀─┘
                      └──────────────────┘
 ```
@@ -19,7 +19,7 @@
 ## 1. 三条命令跑起来
 
 ```bash
-cd backend
+cd app/backend
 pip install -r requirements.txt          # fastapi / uvicorn / segno
 python run.py                            # 默认 0.0.0.0:8000，自动建库 + 写演示数据
 ```
@@ -32,37 +32,38 @@ python run.py                            # 默认 0.0.0.0:8000，自动建库 + 
 | --- | --- |
 | `SomniaStation-Setup-0.1.0.exe` | Windows 安装包：桌面图标、开机自启、防火墙放行、可卸载，约 19 MB |
 | `SomniaStation-portable-0.1.0.zip` | 绿色版：解压双击 `启动点餐系统.bat` 即用，约 10 MB |
-| `SomniaStation-1.0.0.apk` | 手机安装包（店员/店长）：Android 5.0+，装完自动发现门店电脑，≈41 KB |
+| `SomniaStation-1.0.0.apk` | 手机安装包（商家）：Android 5.0+，装完自动发现门店电脑，≈41 KB |
 
-安装/部署细节（静默参数、目录结构、备份、升级、SmartScreen 提示）见 [`docs/install-package.md`](docs/install-package.md)。
+安装/部署细节（静默参数、目录结构、备份、升级、SmartScreen 提示）见 [`docs/install-package.md`](../../docs/install-package.md)。
 重新打包：`python packaging/build.py`（需要 `pip install pyinstaller pillow`）。
 
 启动后终端会打印本机与局域网地址。打开：
 
 | 入口 | 地址 | 说明 |
 | --- | --- | --- |
-| 桌台二维码总览 | `http://<电脑IP>:8000/` | 电脑上打开，直接拿手机扫码 |
 | 顾客点餐页 | `http://<电脑IP>:8000/t/t-a1b2c3` | 二维码指向这里 |
 | 商家工作台 | `http://<电脑IP>:8000/m/` | 手机/电脑都能用 |
 | 接口文档（Swagger） | `http://<电脑IP>:8000/api/docs` | 可直接试调 |
 
-演示账号：店长 `manager / manager123`，店员 `staff / staff123`；演示桌台码：`t-a1b2c3`、`t-d4e5f6` …
+演示账号：统一商家账号 `manager / manager123`（统一商家账号方案，见 ADR-0003 / F-M011）；演示桌台码：`t-a1b2c3`、`t-d4e5f6` …
+
+测试员账号：`test / test123?`（英文问号），登录后进入独立测试门店；测试门店禁止真实收款。服务启动时为新旧数据库初始化，重复启动不重置；若用户名或测试门店 ID 已占用则不覆盖，需查看服务日志处理冲突。更新代码后须重启后端；已有安装包需重新打包部署。
 
 ## 2. 手机上怎么用（关键一步）
 
 1. 手机和这台电脑（或门店主机）**连同一个 Wi-Fi**；
-2. 用手机浏览器打开终端里打印的 `http://<电脑IP>:8000/`（打不开就是防火墙/网段问题，见 [部署指南](docs/deploy-on-phone.md)）；
-3. 页面上就是本店每个桌台的二维码，直接扫 → 进入 `3号桌` 的点餐页 → 选菜 → 提交；
+2. 用手机浏览器打开终端里打印的 `http://<电脑IP>:8000/m/`（打不开就是防火墙/网段问题，见 [部署指南](../../docs/deploy-on-phone.md)）；
+3. 登录商家工作台，在「桌台」页查看或下载二维码；顾客扫码进入点餐页 → 选菜 → 提交；
 4. 另一台手机（或同一台手机切标签页）打开 `http://<电脑IP>:8000/m/` 用 `manager/manager123` 登录 → 顶部「待处理」角标 + 铃声提醒 → 接单 → 出餐完成；
-5. 顾客端订单状态页每 4 秒轮询，会自动变成「制作中 → 已完成」。
+5. 顾客端订单状态页每 5 秒轮询（ADR-0002），会自动变成「商家正在制作 → 订单已完成」。
 
-> 二维码里的地址由**你访问时的 Host** 决定。在电脑上用 `127.0.0.1` 打开，二维码写的就是 `127.0.0.1`，手机扫了打不开——此时首页会自动改用局域网 IP，商家工作台的二维码弹层也能一键换地址（弹层里会列出候选局域网地址）。
+> 二维码地址优先使用 `SOMNIA_PUBLIC_BASE_URL`，否则由访问时的 Host 决定。用 `127.0.0.1` 打开商家工作台时，手机无法访问该地址；请用手机可访问的局域网地址打开，或配置公开地址。
 
 ### 手机把工作台装到桌面（PWA，不走应用商店）
 
 `/m/` 是标准 PWA（`manifest` + Service Worker + 图标），装完有独立图标、全屏无地址栏、断网也能打开页面壳：
 
-- **Android**：扫首页左侧二维码装 `SomniaStation-1.0.0.apk`，或打开 `/m/` 后点「📲 安装到桌面」；
+- **Android**：访问 `/download/SomniaStation.apk` 下载安装包，或打开 `/m/` 后点「📲 安装到桌面」；
 - **iOS Safari**：分享 →「添加到主屏幕」；
 - 微信内置浏览器不支持直接安装：先「在浏览器打开」再装。
 
@@ -88,7 +89,7 @@ app/backend/
 ├── run.py                  # 启动脚本（打印手机访问地址）
 ├── requirements.txt
 ├── somnia/
-│   ├── main.py             # 应用装配、错误处理、静态托管、首页二维码总览
+│   ├── main.py             # 应用装配、错误处理、静态托管
 │   ├── config.py           # 环境变量配置（端口/时区/会话时长/上传上限）
 │   ├── db.py               # SQLite 连接、schema、写事务锁
 │   ├── domain.py           # 领域逻辑：下单、状态机、事件、统计口径
@@ -99,13 +100,17 @@ app/backend/
 │   ├── seed.py             # 演示门店数据（幂等）
 │   └── routers/            # auth / menu / orders / merchant_* / service_calls / uploads
 ├── static/
-│   ├── customer/           # 顾客端 H5（无构建，扫码即用）
+│   ├── flutter/            # 顾客端 Flutter Web 构建产物（scripts/sync_flutter_web.py 同步，不入库）
 │   └── merchant/           # 商家工作台 H5（手机优先，App 的验收参照）
+├── scripts/
+│   └── sync_flutter_web.py # web/build/web → static/flutter（跳过 flutter_service_worker.js）
 ├── tests/
-│   ├── smoke_test.py       # 47 项接口级端到端断言
+│   ├── smoke_test.py       # 接口级端到端断言（需服务已启动）
+│   ├── test_*.py           # pytest 单测/接口/浏览器测试（python -m pytest tests）
 │   └── ui_test.py          # 无头 Chromium 跑通两端界面流程 + 抓控制台报错
-└── docs/                   # ADR / 正式接口文档 / 数据模型 / 部署指南 / 截图
 ```
+
+> **部署前必须先构建顾客端**（ADR-0004）：`cd web && flutter build web` → `python app/backend/scripts/sync_flutter_web.py`。构建缺失时 `/t/*` 返回引导页而非点餐页。
 
 ## 5. 已实现能力（对照 PRD）
 
@@ -128,17 +133,18 @@ app/backend/
 | FR-M11/12 | 桌台增删改、状态、二维码生成/重新生成/下载 | ✅ |
 | FR-M13 | 门店名/公告/营业时间/默认人数/支付模式 | ✅ |
 | FR-M14 | 今日概览、菜品 TOP、日期范围营收趋势 | ✅ |
-| FR-M15 | 店员/店长服务端鉴权（统计与门店设置限店长） | ✅ |
+| FR-M15 | 统一商家账号：单一商家角色全权限，店员角色停用迁移（ADR-0003） | ✅ |
 | FR-M16 | 统一错误提示与重试 | ✅ |
 
 ## 6. 测试
 
 ```bash
-python tests/smoke_test.py            # 需要服务已启动；47 项断言
-python tests/ui_test.py               # 需要 playwright + chromium，产出 docs/screenshots/
+python -m pytest tests --ignore=tests/smoke_test.py --ignore=tests/ui_test.py   # 单测/接口/浏览器测试
+python tests/smoke_test.py            # 需要服务已启动
+python tests/ui_test.py               # 需要 playwright + chromium，产出仓库根 docs/screenshots/
 ```
 
-当前状态：接口 47/47 通过；界面（顾客点餐全流程 + 商家接单全流程）通过且无控制台报错。
+当前状态：pytest 全量通过（含顾客端 Flutter Web 托管、烧烤演示数据集）；smoke / 界面（顾客 Flutter semantics DOM 全流程 + 商家接单全流程 + 接单/完成联动）通过且无控制台报错。
 
 ## 7. 已拍板的口径（与 PRD 开放问题对应）
 

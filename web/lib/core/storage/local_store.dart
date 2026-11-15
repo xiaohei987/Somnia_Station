@@ -69,6 +69,27 @@ class LocalStore {
 
   Future<void> clearCart(String tableCode) => _prefs.remove('cart_$tableCode');
 
+  /// 网络结果不明的下单请求，保留到服务端结果确定为止。
+  String _pendingOrderKey(String tableCode) {
+    final tableId = readSession(tableCode)?.tableId;
+    return tableId == null ? 'pendingOrder_$tableCode' : 'pendingOrderTable_$tableId';
+  }
+
+  Map<String, dynamic>? readPendingOrder(String tableCode) {
+    final raw = _prefs.getString(_pendingOrderKey(tableCode));
+    if (raw == null) return null;
+    try {
+      return (jsonDecode(raw) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return {'corrupt': true};
+    }
+  }
+
+  Future<void> writePendingOrder(String tableCode, Map<String, dynamic> value) =>
+      _prefs.setString(_pendingOrderKey(tableCode), jsonEncode(value));
+
+  Future<void> clearPendingOrder(String tableCode) => _prefs.remove(_pendingOrderKey(tableCode));
+
   // ---- 用餐方式（进入桌台时选择：dine_in / takeaway，2026-11-02） ----
 
   String? readDiningMode(String tableCode) =>

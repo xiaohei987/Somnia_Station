@@ -1,8 +1,10 @@
 import sqlite3
 import unittest
+from datetime import timedelta
 from unittest.mock import patch
 from somnia import domain
 from somnia.routers import merchant_orders
+from somnia.utils import iso, local_now
 
 
 class EventCursorTests(unittest.TestCase):
@@ -26,10 +28,12 @@ class OrderPaginationTests(unittest.TestCase):
         conn = sqlite3.connect(':memory:')
         conn.row_factory = sqlite3.Row
         conn.execute('CREATE TABLE orders (id TEXT, store_id TEXT, status TEXT, created_at TEXT)')
+        # 订单时间取现在附近：007 起列表默认只返回近两天窗口内的订单
+        recent = iso(local_now() - timedelta(minutes=30))
         conn.executemany('INSERT INTO orders VALUES (?, ?, ?, ?)', [
-            (f'o{i:02}', 'store', 'pending_pay' if i % 2 else 'pending_accept', '2026-11-04')
+            (f'o{i:02}', 'store', 'pending_pay' if i % 2 else 'pending_accept', recent)
             for i in range(25)
-        ] + [('other', 'store', 'cooking', '2026-11-05'), ('foreign', 'other', 'pending_accept', '2026-11-05')])
+        ] + [('other', 'store', 'cooking', recent), ('foreign', 'other', 'pending_accept', recent)])
         def one(sql, params):
             return conn.execute(sql, params).fetchone()
         def all_rows(sql, params):

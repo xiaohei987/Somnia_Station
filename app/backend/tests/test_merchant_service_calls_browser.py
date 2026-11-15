@@ -40,7 +40,8 @@ def main():
                       window.AudioContext = function () { window.__beepCount++; return new NativeAudioContext(); };
                     """)
                 pages = [ctx.new_page() for ctx in contexts]; errors = []
-                for page, user in zip(pages, ('manager', 'staff')):
+                # 统一商家账号后，店员已停用；用同一商家账号的两个独立会话验证跨设备同步。
+                for page, user in zip(pages, ('manager', 'manager')):
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     page.goto(base + '/m/'); page.locator('#username').fill(user); page.locator('#password').fill(user + '123')
                     page.locator('#doLogin').click(); page.locator('#logoutBtn').wait_for()

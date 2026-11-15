@@ -32,15 +32,12 @@ def main():
     print("=" * 62)
     print(" Somnia Station · 堂食扫码点餐后端")
     print("=" * 62)
-    print(" 电脑本机：      http://127.0.0.1:%d/         （桌台二维码总览）" % args.port)
+    print(" 电脑商家工作台：http://127.0.0.1:%d/m/" % args.port)
     for ip in lan_ipv4_list():
-        print(" 手机同一 Wi-Fi：http://%s:%d/          ← 手机上打开这个" % (ip, args.port))
-    print(" 商家工作台：    /m/                           （manager / manager123）")
+        print(" 手机商家工作台：http://%s:%d/m/" % (ip, args.port))
+    print(" 演示账号：      manager / manager123")
     print(" 顾客点餐页：    /t/<tableCode>                 （扫码直达）")
     print(" 接口文档：      /api/docs")
-    print("-" * 62)
-    print(" 提示：二维码里的地址由手机访问时使用的 Host 决定，")
-    print("      因此请先用手机打开上面「手机同一 Wi-Fi」的地址，再点桌台二维码。")
     print("=" * 62)
     uvicorn.run("somnia.main:app", host=args.host, port=args.port, reload=args.reload, log_level="info")
 

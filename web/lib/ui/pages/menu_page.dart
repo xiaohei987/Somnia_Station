@@ -66,7 +66,7 @@ class _MenuPageState extends ConsumerState<MenuPage> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  Text(describeError(error),
+                  Text(knownTableIssue ? describeError(error) : '门店信息未同步：${describeError(error)}',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                           fontSize: 15, color: AppColors.textSecondary)),
@@ -82,16 +82,17 @@ class _MenuPageState extends ConsumerState<MenuPage> {
           ),
         );
       },
-      data: (session) => _MenuBody(tableCode: widget.tableCode, session: session),
+      data: (session) => _MenuBody(tableCode: widget.tableCode, session: session, sessionSyncing: sessionAsync.isLoading),
     );
   }
 }
 
 class _MenuBody extends ConsumerStatefulWidget {
-  const _MenuBody({required this.tableCode, required this.session});
+  const _MenuBody({required this.tableCode, required this.session, required this.sessionSyncing});
 
   final String tableCode;
   final TableSession session;
+  final bool sessionSyncing;
 
   @override
   ConsumerState<_MenuBody> createState() => _MenuBodyState();
@@ -128,6 +129,14 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
     String current = '';
     for (final entry in _categoryOffsets.entries) {
       if (entry.value <= pixels + 40) current = entry.key;
+    }
+    // 滚到底时强制选中最后一个分类：末分区不足一屏时，
+    // maxScrollExtent 达不到其偏移阈值，按 offset 判定永远差一档。
+    if (_scrollController.hasClients &&
+        _scrollController.position.maxScrollExtent > 0 &&
+        _scrollController.position.maxScrollExtent - pixels <= 1 &&
+        _categoryOffsets.isNotEmpty) {
+      current = _categoryOffsets.keys.last;
     }
     if (current.isNotEmpty && current != _activeCategory) {
       setState(() => _activeCategory = current);
@@ -211,6 +220,12 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
           : null,
       body: Column(
         children: [
+          if (widget.sessionSyncing || menuAsync.isLoading)
+            const ListTile(
+              dense: true,
+              leading: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              title: Text('正在同步门店和菜单', style: TextStyle(fontSize: 12)),
+            ),
           if (!widget.session.storeOpen)
             Material(
               color: Theme.of(context).colorScheme.errorContainer,
@@ -267,6 +282,7 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
             child: AsyncView<MenuData>(
               async: menuAsync,
               onRetry: () => ref.invalidate(menuProvider(widget.tableCode)),
+              error: (error, retry) => ErrorRetryView(error: error, onRetry: retry, title: '菜单未同步'),
               loading: () => const LoadingSkeleton(),
               data: (menu) {
                 if (menu.isEmpty) {

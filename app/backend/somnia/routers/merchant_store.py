@@ -6,8 +6,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
-from .. import db, qr
-from ..deps import client_base_url, require_manager, require_merchant, require_merchant_flexible
+from .. import db, domain, qr
+from ..deps import client_base_url, require_merchant, require_merchant_flexible
 from ..errors import ApiError, E_NOT_FOUND, E_PARAM, E_TABLE_DUP, ok
 from ..schemas import StoreUpdate, TableCreate, TableUpdate
 from ..serializers import category_dto, store_dto, table_dto
@@ -25,19 +25,25 @@ def get_store(staff=Depends(require_merchant)):
     return ok(store_dto(store, with_all=True))
 
 
-@router.put("/merchant/store", summary="修改门店信息（店长）")
-def update_store(body: StoreUpdate, staff=Depends(require_manager)):
+@router.put("/merchant/store", summary="修改门店信息")
+def update_store(body: StoreUpdate, staff=Depends(require_merchant)):
     store = db.query_one("SELECT * FROM stores WHERE id=?", (staff["store_id"],))
     if not store:
         raise ApiError(E_NOT_FOUND, "门店不存在")
+    if body.paymentMode is not None and body.paymentMode != store['payment_mode']:
+        raise ApiError(E_PARAM, '支付方式由系统维护')
+    if body.paymentMode == 'vmq' and store['payment_mode'] != 'vmq':
+        raise ApiError(E_PARAM, '请在 Vmq 设置中完成收款码同步后启用桌台结算')
     mapping = {
-        "name": "name", "announcement": "announcement", "openTime": "open_time", "closeTime": "close_time",
+        "name": "name", "announcement": "announcement", "open": "is_open", "openTime": "open_time", "closeTime": "close_time",
         "themeColor": "theme_color", "defaultDiners": "default_diners", "paymentMode": "payment_mode",
         "phone": "phone", "address": "address",
     }
     sets = {}
     for field, column in mapping.items():
         value = getattr(body, field, None)
+        if field == 'paymentMode' and value == 'vmq':
+            continue  # enabling is only performed by the verified Vmq endpoint
         if value is not None:
             sets[column] = value
     if not sets:
@@ -75,8 +81,8 @@ def list_tables(status: Optional[str] = Query(default=None), staff=Depends(requi
     return ok({"list": [table_dto(r) for r in rows], "total": len(rows)})
 
 
-@router.post("/merchant/tables", summary="新增桌台（店长）")
-def create_table(body: TableCreate, request: Request, staff=Depends(require_manager)):
+@router.post("/merchant/tables", summary="新增桌台")
+def create_table(body: TableCreate, request: Request, staff=Depends(require_merchant)):
     name = body.name.strip()
     exists = db.query_one("SELECT 1 FROM dining_tables WHERE store_id=? AND name=?", (staff["store_id"], name))
     if exists:
@@ -100,8 +106,8 @@ def create_table(body: TableCreate, request: Request, staff=Depends(require_mana
     return ok(data)
 
 
-@router.put("/merchant/tables/{table_id}", summary="编辑桌台（店长）")
-def update_table(table_id: str, body: TableUpdate, staff=Depends(require_manager)):
+@router.put("/merchant/tables/{table_id}", summary="编辑桌台")
+def update_table(table_id: str, body: TableUpdate, staff=Depends(require_merchant)):
     table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
     if not table:
         raise ApiError(E_NOT_FOUND, "桌台不存在")
@@ -121,8 +127,11 @@ def update_table(table_id: str, body: TableUpdate, staff=Depends(require_manager
         sets["enabled"] = 1 if body.enabled else 0
         if not body.enabled:
             sets["status"] = "free"
+            sets["current_diners"] = None
     if body.status is not None:
         sets["status"] = body.status
+        if body.status == "free":
+            sets["current_diners"] = None
     if not sets:
         raise ApiError(E_PARAM, "没有需要更新的字段")
     sets["updated_at"] = now_iso()
@@ -131,13 +140,18 @@ def update_table(table_id: str, body: TableUpdate, staff=Depends(require_manager
     return ok(table_dto(db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,))))
 
 
-@router.delete("/merchant/tables/{table_id}", summary="停用桌台（店长，软删除）")
-def disable_table(table_id: str, staff=Depends(require_manager)):
+@router.delete("/merchant/tables/{table_id}", summary="删除桌台（物理删除，历史记录保留桌名快照）")
+def delete_table(table_id: str, staff=Depends(require_merchant)):
     table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
     if not table:
         raise ApiError(E_NOT_FOUND, "桌台不存在")
-    db.execute("UPDATE dining_tables SET enabled=0, status='free', updated_at=? WHERE id=?", (now_iso(), table_id))
-    return ok({"disabled": table_id})
+    # 物理删除：桌台会话随桌清理；历史订单/服务呼叫按 table_id 关联桌名，删除前把桌名快照写入记录行，
+    # 序列化时行存在优先用实时桌名，行已删则回退快照，历史展示不受影响。
+    db.execute("UPDATE orders SET table_name=? WHERE table_id=? AND table_name IS NULL", (table["name"], table_id))
+    db.execute("UPDATE service_calls SET table_name=? WHERE table_id=? AND table_name IS NULL", (table["name"], table_id))
+    db.execute("DELETE FROM table_sessions WHERE table_id=?", (table_id,))
+    db.execute("DELETE FROM dining_tables WHERE id=?", (table_id,))
+    return ok({"deleted": table_id})
 
 
 @router.post("/merchant/tables/{table_id}/release", summary="桌台释放（结账离店）")
@@ -145,12 +159,17 @@ def release_table(table_id: str, staff=Depends(require_merchant)):
     table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
     if not table:
         raise ApiError(E_NOT_FOUND, "桌台不存在")
-    db.execute("UPDATE dining_tables SET status='free', updated_at=? WHERE id=?", (now_iso(), table_id))
-    return ok(table_dto(db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,))))
+    # 2026-11-12：释放 = 清空本桌本轮经营——未完结（未收款）堂食订单自动取消为 0，
+    # 顾客端订单页全部清除不留记录；商家端订单记录与统计保留。结算快照锁定中的订单不处理。
+    cleanup = domain.release_table_orders(staff["store_id"], table_id, staff["id"])
+    db.execute("UPDATE dining_tables SET status='free', current_diners=NULL, updated_at=? WHERE id=?", (now_iso(), table_id))
+    data = table_dto(db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,)))
+    data["releaseCleanup"] = cleanup
+    return ok(data)
 
 
-@router.post("/merchant/tables/{table_id}/qrcode/regenerate", summary="重新生成桌台码（店长，旧码立即失效）")
-def regenerate_code(table_id: str, request: Request, staff=Depends(require_manager)):
+@router.post("/merchant/tables/{table_id}/qrcode/regenerate", summary="重新生成桌台码（旧码立即失效）")
+def regenerate_code(table_id: str, request: Request, staff=Depends(require_merchant)):
     table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
     if not table:
         raise ApiError(E_NOT_FOUND, "桌台不存在")
@@ -164,7 +183,7 @@ def regenerate_code(table_id: str, request: Request, staff=Depends(require_manag
 
 @router.get("/merchant/tables/{table_id}/qrcode", summary="桌台二维码（内容 + 可直接渲染的 SVG）")
 def table_qrcode(table_id: str, request: Request, base: Optional[str] = Query(default=None, description="二维码里写入的地址前缀"),
-                 staff=Depends(require_manager)):
+                 staff=Depends(require_merchant)):
     table = db.query_one("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, staff["store_id"]))
     if not table:
         raise ApiError(E_NOT_FOUND, "桌台不存在")

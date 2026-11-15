@@ -90,7 +90,11 @@ def main() -> int:
 
     print("\n[3] 顾客下单")
     normal = [d for d in dishes if d["status"] == "on"][:2]
-    items = [{"dishId": normal[0]["id"], "quantity": 2}, {"dishId": normal[1]["id"], "quantity": 1}]
+    # 种子菜品全部带必选辣度规格（ADR-0004 D8）：下单需带任一在售 skuId
+    def sku_of(dish):
+        return (dish.get("skus") or [{}])[0].get("skuId", "")
+    items = [{"dishId": normal[0]["id"], "skuId": sku_of(normal[0]), "quantity": 2, "confirmedPrice": (normal[0].get("skus") or [normal[0]])[0]["price"]},
+             {"dishId": normal[1]["id"], "skuId": sku_of(normal[1]), "quantity": 1, "confirmedPrice": (normal[1].get("skus") or [normal[1]])[0]["price"]}]
     expect_total = normal[0]["price"] * 2 + normal[1]["price"]
     status, payload = call("POST", "/orders", {"items": items, "diners": 3, "note": "不要香菜",
                                                "clientOrderNo": "smoke-1"}, table_token)
@@ -105,7 +109,7 @@ def main() -> int:
     check("同一 clientOrderNo 幂等返回原单", code_of(payload) == 0 and payload["data"]["orderId"] == order.get("orderId"))
 
     if soldout:
-        status, payload = call("POST", "/orders", {"items": [{"dishId": soldout[0]["id"], "quantity": 1}]}, table_token)
+        status, payload = call("POST", "/orders", {"items": [{"dishId": soldout[0]["id"], "skuId": sku_of(soldout[0]), "quantity": 1}]}, table_token)
         check("售罄菜下单被拦截（1001）", code_of(payload) == 1001, str(payload)[:120])
 
     status, payload = call("GET", "/orders/" + order["orderId"], token=table_token)
@@ -122,12 +126,12 @@ def main() -> int:
 
     print("\n[5] 商家登录与订单流转")
     status, payload = call("POST", "/auth/merchant/login", {"username": "manager", "password": "manager123"})
-    check("店长登录成功", code_of(payload) == 0, str(payload)[:200])
+    check("商家登录成功", code_of(payload) == 0, str(payload)[:200])
     merchant_token = payload["data"]["accessToken"]
-    staff_token = None
+
     status, payload = call("POST", "/auth/merchant/login", {"username": "staff", "password": "staff123"})
-    check("店员登录成功", code_of(payload) == 0)
-    staff_token = payload["data"]["accessToken"] if code_of(payload) == 0 else None
+    # 统一商家账号（ADR-0003 / F-M011）：店员角色账号已不存在，未知账号与停用账号同返 4010
+    check("未知/遗留账号登录被拒（4010）", code_of(payload) == 4010, str(payload)[:120])
 
     status, payload = call("POST", "/auth/merchant/login", {"username": "manager", "password": "bad"})
     check("错误密码被拒（4010）", code_of(payload) == 4010)
@@ -148,22 +152,30 @@ def main() -> int:
     status, payload = call("GET", "/orders/" + order["orderId"], token=table_token)
     check("顾客端看到最新状态", payload["data"]["status"] == "completed")
 
-    print("\n[6] 权限控制（FR-M15）")
-    status, payload = call("GET", "/merchant/stats/summary", token=staff_token)
-    check("店员访问统计被拒（4030）", code_of(payload) == 4030, str(payload)[:120])
+    print("\n[6] 权限与隔离（FR-M15 / ADR-0003）")
+    status, payload = call("POST", "/auth/merchant/login", {"username": "test", "password": "test123?"})
+    check("测试员登录成功（isTester）", code_of(payload) == 0 and payload["data"]["user"]["isTester"] is True, str(payload)[:200])
+    tester_token = payload["data"]["accessToken"] if code_of(payload) == 0 else None
+    status, payload = call("GET", "/merchant/orders", token=tester_token)
+    check("测试员仅见隔离测试门店订单", code_of(payload) == 0 and payload["data"]["total"] == 0, str(payload)[:150])
+    status, payload = call("POST", "/merchant/test-tools/operations",
+                           {"requestId": "smoke-tool-1", "action": "orders"}, token=merchant_token)
+    check("统一商家账号不可用测试员工具（4030）", code_of(payload) == 4030, str(payload)[:120])
     status, payload = call("GET", "/merchant/stats/summary", token=merchant_token)
     check("店长可看今日概览", code_of(payload) == 0 and payload["data"]["orderCount"] >= 1)
-    status, payload = call("PUT", "/merchant/store", {"name": "改名测试"}, token=staff_token)
-    check("店员改门店设置被拒（4030）", code_of(payload) == 4030)
+    status, payload = call("PUT", "/merchant/store", {"name": "改名测试"}, token=tester_token)
+    # 测试员改门店只作用于隔离测试门店（服务端按资源所属门店隔离，ADR-0003）
+    check("测试员改门店仅作用于测试门店",
+          code_of(payload) == 0 and payload["data"]["id"] == "somnia_isolated_test_store", str(payload)[:150])
 
     print("\n[7] 菜品状态与顾客端联动（≤10s 生效）")
-    status, payload = call("GET", "/merchant/dishes", token=staff_token)
+    status, payload = call("GET", "/merchant/dishes", token=merchant_token)
     target = payload["data"]["list"][0]
-    call("PATCH", "/merchant/dishes/%s/status" % target["id"], {"status": "soldout"}, token=staff_token)
+    call("PATCH", "/merchant/dishes/%s/status" % target["id"], {"status": "soldout"}, token=merchant_token)
     status, payload = call("GET", "/menu")
     found = [d for c in payload["data"]["categories"] for d in c["dishes"] if d["id"] == target["id"]]
     check("售罄后顾客端立即标记售罄", bool(found) and found[0]["status"] == "soldout")
-    call("PATCH", "/merchant/dishes/%s/status" % target["id"], {"status": "on"}, token=staff_token)
+    call("PATCH", "/merchant/dishes/%s/status" % target["id"], {"status": "on"}, token=merchant_token)
 
     print("\n[8] 统计口径")
     status, payload = call("GET", "/merchant/stats/dishes/top?range=today&limit=5", token=merchant_token)
@@ -189,7 +201,7 @@ def main() -> int:
     status, payload = call("GET", "/merchant/orders/events?since=0", token=merchant_token)
     check("首次轮询返回游标", code_of(payload) == 0 and payload["data"]["firstPoll"] is True)
     cursor = payload["data"]["cursor"]
-    call("POST", "/orders", {"items": [{"dishId": normal[0]["id"], "quantity": 1}], "clientOrderNo": "smoke-2"}, table_token)
+    call("POST", "/orders", {"items": [{"dishId": normal[0]["id"], "skuId": sku_of(normal[0]), "quantity": 1, "confirmedPrice": (normal[0].get("skus") or [normal[0]])[0]["price"]}], "clientOrderNo": "smoke-2"}, table_token)
     status, payload = call("GET", "/merchant/orders/events?since=%d" % cursor, token=merchant_token)
     events = payload["data"]["events"] if code_of(payload) == 0 else []
     check("轮询能拿到 order.created 事件", any(e["type"] == "order.created" for e in events), str(events)[:200])
@@ -202,12 +214,12 @@ def main() -> int:
     status, payload = call("GET", "/merchant/service-calls?status=pending", token=merchant_token)
     check("商家可见呼叫列表", code_of(payload) == 0 and payload["data"]["total"] >= 1)
 
-    print("\n[12] 门店营业时间校验")
-    call("PUT", "/merchant/store", {"openTime": "00:00", "closeTime": "00:01"}, token=merchant_token)
-    status, payload = call("POST", "/orders", {"items": [{"dishId": normal[0]["id"], "quantity": 1}],
+    print("\n[12] 门店手动上下线校验")
+    call("PUT", "/merchant/store", {"open": False}, token=merchant_token)
+    status, payload = call("POST", "/orders", {"items": [{"dishId": normal[0]["id"], "skuId": sku_of(normal[0]), "quantity": 1, "confirmedPrice": (normal[0].get("skus") or [normal[0]])[0]["price"]}],
                                                "clientOrderNo": "smoke-3"}, table_token)
-    check("非营业时段下单被拦截（1002）", code_of(payload) == 1002, str(payload)[:150])
-    call("PUT", "/merchant/store", {"openTime": "09:00", "closeTime": "23:00"}, token=merchant_token)
+    check("门店下线时下单被拦截（1002）", code_of(payload) == 1002, str(payload)[:150])
+    call("PUT", "/merchant/store", {"open": True}, token=merchant_token)
 
     print("\n" + "=" * 60)
     print("通过 %d 项，失败 %d 项" % (len(PASSED), len(FAILED)))

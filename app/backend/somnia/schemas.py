@@ -27,6 +27,7 @@ class OrderItemIn(Body):
     dishId: str = Field(min_length=1, max_length=64)
     skuId: Optional[str] = Field(default=None, min_length=1, max_length=128)
     quantity: int = Field(ge=1, le=99)
+    confirmedPrice: Optional[int] = Field(default=None, ge=0, le=10000000)
     note: Optional[str] = Field(default="", max_length=200)
 
 
@@ -88,6 +89,15 @@ class DishStatus(Body):
     status: str = Field(pattern="^(on|off|soldout)$")
 
 
+class DishBatchDelete(Body):
+    ids: List[str] = Field(min_length=1, max_length=100, description="1～100 条，服务端去重")
+
+
+class DishBatchStatus(Body):
+    ids: List[str] = Field(min_length=1, max_length=100, description="1～100 条，服务端去重")
+    status: str = Field(pattern="^(on|off|soldout)$")
+
+
 class CategoryCreate(Body):
     name: str = Field(min_length=1, max_length=30)
     sort: Optional[int] = Field(default=0, ge=0, le=999)
@@ -116,13 +126,14 @@ class TableUpdate(Body):
 
 
 class StoreUpdate(Body):
+    open: Optional[bool] = None
     name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     announcement: Optional[str] = Field(default=None, max_length=200)
     openTime: Optional[str] = Field(default=None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
     closeTime: Optional[str] = Field(default=None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
     themeColor: Optional[str] = Field(default=None, max_length=20)
     defaultDiners: Optional[int] = Field(default=None, ge=1, le=20)
-    paymentMode: Optional[str] = Field(default=None, pattern="^(offline|online)$")
+    paymentMode: Optional[str] = Field(default=None, pattern="^(offline|online|vmq)$")
     phone: Optional[str] = Field(default=None, max_length=30)
     address: Optional[str] = Field(default=None, max_length=200)
 

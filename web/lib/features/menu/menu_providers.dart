@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/local_store.dart';
 import '../cart/cart_controller.dart';
+import '../session/session_controller.dart';
 import 'menu_models.dart';
 
 /// 菜单仓库（接口：获取顾客菜单 GET /api/v1/menu）。
@@ -11,11 +12,26 @@ class MenuRepository {
   MenuRepository(this._dio);
 
   final Dio _dio;
+  final Map<String, MenuData> _latest = {};
+  final Map<String, Future<MenuData>> _inFlight = {};
 
-  Future<MenuData> getMenu() async {
-    final res = await _dio.get<dynamic>('/api/v1/menu');
-    return MenuData.fromJson((res.data as Map).cast<String, dynamic>());
+  Future<MenuData> getMenu(String tableCode) {
+    final existing = _inFlight[tableCode];
+    if (existing != null) return existing;
+    _latest.remove(tableCode);
+    final pending = _fetchMenu(tableCode);
+    _inFlight[tableCode] = pending;
+    return pending.whenComplete(() => _inFlight.remove(tableCode));
   }
+
+  Future<MenuData> _fetchMenu(String tableCode) async {
+    final res = await _dio.get<dynamic>('/api/v1/menu', options: Options(extra: {'tableCode': tableCode}));
+    final data = MenuData.fromJson((res.data as Map).cast<String, dynamic>());
+    _latest[tableCode] = data;
+    return data;
+  }
+
+  bool isLatest(String tableCode, MenuData data) => identical(_latest[tableCode], data);
 }
 
 final menuRepositoryProvider = Provider<MenuRepository>((ref) {
@@ -28,10 +44,13 @@ final menuRepositoryProvider = Provider<MenuRepository>((ref) {
 class MenuDataController extends FamilyAsyncNotifier<MenuData, String> {
   @override
   Future<MenuData> build(String tableCode) async {
-    final data = await ref.watch(menuRepositoryProvider).getMenu();
+    final repository = ref.watch(menuRepositoryProvider);
+    final cart = ref.read(cartProvider(tableCode).notifier);
+    await ref.watch(sessionProvider(tableCode).future);
+    final data = await repository.getMenu(tableCode);
     // 菜单刷新后同步购物车内的售罄状态（F-W006 售罄联动）。
     Future.microtask(() {
-      ref.read(cartProvider(tableCode).notifier).syncWithMenu(data);
+      if (repository.isLatest(tableCode, data)) cart.syncWithMenu(data);
     });
     return data;
   }

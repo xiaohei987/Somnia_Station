@@ -12,8 +12,28 @@
     || window.navigator.standalone === true;
 
   if ('serviceWorker' in navigator) {
+    function showUpdateFailure() {
+      var notice = document.getElementById('pwaUpdateStatus');
+      if (!notice) {
+        notice = document.createElement('div');
+        notice.id = 'pwaUpdateStatus';
+        notice.setAttribute('role', 'status');
+        notice.style.cssText = 'margin:8px 12px;background:#fff3df;color:#583600;padding:12px;border:1px solid #b86a12;border-radius:8px';
+        document.body.insertBefore(notice, document.body.firstChild);
+      }
+      notice.textContent = '页面资源更新未完成，请检查网络并重新打开；如有旧版本将继续使用。';
+    }
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('/sw.js').catch(function () {});
+      navigator.serviceWorker.register('/sw.js').then(function (registration) {
+        function watchInstall() {
+          var worker = registration.installing;
+          if (worker) worker.addEventListener('statechange', function () {
+            if (worker.state === 'redundant') { showUpdateFailure(); }
+          });
+        }
+        registration.addEventListener('updatefound', watchInstall);
+        watchInstall();
+      }).catch(showUpdateFailure);
     });
   }
 

@@ -30,7 +30,8 @@ class TakeawayTests(unittest.TestCase):
         token = self.client.post('/api/v1/sessions', json={'tableCode': table['table_code']}).json()['data']['tableToken']
         customer = {'Authorization': 'Bearer ' + token}
         dish = db.query_one("SELECT id FROM dishes WHERE status='on' LIMIT 1")['id']
-        payload = {'items': [{'dishId': dish, 'quantity': 1}], 'diningType': 'takeaway'}
+        # 种子菜品全部带必选辣度规格（ADR-0004 D8），下单需带 skuId。
+        payload = {'items': [{'dishId': dish, 'skuId': dish + '-bland', 'quantity': 1, 'confirmedPrice': 500}], 'diningType': 'takeaway'}
         response = self.client.post('/api/v1/orders', json=payload, headers=customer)
         self.assertEqual(response.status_code, 200, response.text)
         order = response.json()['data']
@@ -77,8 +78,8 @@ class TakeawayTests(unittest.TestCase):
         menu = self.client.get('/api/v1/menu', headers=customer).json()['data']['categories']
         shown = next(d for c in menu for d in c['dishes'] if d['id'] == dish['id'])
         self.assertEqual(shown['skus'][1]['price'], 6300)
-        items = [{'dishId': dish['id'], 'skuId': 'mild-small', 'quantity': 1},
-                 {'dishId': dish['id'], 'skuId': 'hot-large', 'quantity': 2}]
+        items = [{'dishId': dish['id'], 'skuId': 'mild-small', 'quantity': 1, 'confirmedPrice': 5800},
+                 {'dishId': dish['id'], 'skuId': 'hot-large', 'quantity': 2, 'confirmedPrice': 6300}]
         response = self.client.post('/api/v1/orders', json={'items': items}, headers=customer)
         self.assertEqual(response.status_code, 200, response.text)
         order = response.json()['data']
@@ -108,7 +109,7 @@ class TakeawayTests(unittest.TestCase):
         token = response.json()['data']['tableToken']
         headers = {'Authorization': 'Bearer ' + token}
         dish = db.query_one("SELECT id FROM dishes WHERE status='on' LIMIT 1")['id']
-        order = self.client.post('/api/v1/orders', json={'items': [{'dishId': dish, 'quantity': 1}]}, headers=headers).json()['data']
+        order = self.client.post('/api/v1/orders', json={'items': [{'dishId': dish, 'skuId': dish + '-bland', 'quantity': 1, 'confirmedPrice': 500}]}, headers=headers).json()['data']
         db.execute("UPDATE table_sessions SET expires_at='2000-01-01T00:00:00Z' WHERE token=?", (token,))
         self.assertEqual(self.client.get('/api/v1/orders/' + order['orderId'], headers=headers).status_code, 401)
         renewed = self.client.post('/api/v1/sessions', json={'tableCode': 't-a1b2c3', 'previousToken': token})

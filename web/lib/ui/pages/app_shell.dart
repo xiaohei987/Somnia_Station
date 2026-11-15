@@ -12,6 +12,7 @@ import '../../core/widgets/async_view.dart';
 import '../../core/widgets/toast.dart';
 import '../../features/order/order_list_controller.dart';
 import '../../features/order/order_models.dart';
+import '../../features/menu/menu_providers.dart';
 import '../../features/service_call/checkout.dart';
 import '../../features/service_call/service_call.dart';
 import '../../features/session/dining_mode.dart';
@@ -38,8 +39,66 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
   int _index = 0;
+  Timer? _syncTimer;
+  bool _foreground = true;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_foreground) _refreshStoreData();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    _invalidateTable(widget.tableCode);
+  }
+
+  void _invalidateTable(String? code) {
+    if (code != null) {
+      ref.invalidate(sessionProvider(code));
+      ref.invalidate(menuProvider(code));
+      ref.invalidate(tablesProvider(code));
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tableCode != widget.tableCode) {
+      _index = 0;
+      _invalidateTable(widget.tableCode);
+    }
+  }
+
+  void _refreshStoreData() {
+    final code = widget.tableCode;
+    if (code == null || ref.read(diningModeProvider(code)) == null) return;
+    ref.invalidate(sessionProvider(code));
+    ref.invalidate(menuProvider(code));
+    ref.invalidate(tablesProvider(code));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) _refreshStoreData();
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   void _select(int index) {
     final code = widget.tableCode;
@@ -47,8 +106,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (code != null && index == 2) {
       ref.invalidate(orderListProvider(code));
     }
-    if (index == 1) {
-      ref.invalidate(tablesProvider);
+    if (code != null && index == 1) {
+      ref.invalidate(tablesProvider(code));
     }
     setState(() => _index = index);
   }
@@ -236,22 +295,7 @@ class TableInfoTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final code = tableCode;
     if (code == null) {
-      // 未绑定桌台：直接提供选桌。
-      return ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        children: [
-          const Text('请选择餐桌',
-              style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary)),
-          const SizedBox(height: AppSpacing.xs),
-          const Text('选择桌台后即可开始点餐；也可扫描桌台二维码进入',
-              style: TextStyle(fontSize: 13, color: AppColors.textTertiary)),
-          const SizedBox(height: AppSpacing.md),
-          const _TablePicker(tableCode: null, highlightCurrent: false),
-        ],
-      );
+      return const _NoTablePrompt(hint: '请扫描桌台二维码后选择餐桌');
     }
     return AsyncView<TableSession>(
       async: ref.watch(sessionProvider(code)),
@@ -325,6 +369,8 @@ class TableInfoTab extends ConsumerWidget {
               ],
             ),
           ),
+          if (!session.tableEnabled)
+            const ListTile(leading: Icon(Icons.event_busy), title: Text('该桌台已停用，请联系商家')),
           const SizedBox(height: AppSpacing.md),
           if (session.storeAnnouncement.isNotEmpty)
             Container(
@@ -414,15 +460,15 @@ class TableInfoTab extends ConsumerWidget {
 class _TablePicker extends ConsumerWidget {
   const _TablePicker({required this.tableCode, required this.highlightCurrent});
 
-  /// 当前绑定的桌台（用于高亮；null 表示尚未绑定）。
-  final String? tableCode;
+  /// 当前绑定的桌台（用于高亮）。
+  final String tableCode;
 
   /// 是否高亮当前桌（打包模式不占用桌台 → 关闭高亮，该桌显示「空闲」）。
   final bool highlightCurrent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(tablesProvider);
+    final async = ref.watch(tablesProvider(tableCode));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -438,13 +484,24 @@ class _TablePicker extends ConsumerWidget {
               tooltip: '刷新桌台状态',
               icon: const Icon(Icons.refresh,
                   size: 20, color: AppColors.textSecondary),
-              onPressed: () => ref.invalidate(tablesProvider),
+              onPressed: () => ref.invalidate(tablesProvider(tableCode)),
             ),
           ],
         ),
         AsyncView<List<TableSummary>>(
           async: async,
-          onRetry: () => ref.invalidate(tablesProvider),
+          onRetry: () => ref.invalidate(tablesProvider(tableCode)),
+          loading: () => const Padding(
+            padding: EdgeInsets.all(AppSpacing.md),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          error: (error, retry) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('桌台未同步：${describeError(error)}'),
+              TextButton(onPressed: retry, child: const Text('重试')),
+            ],
+          ),
           data: (tables) => Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -460,9 +517,7 @@ class _TablePicker extends ConsumerWidget {
                       return;
                     }
                     // 选桌进入 = 堂食（打包模式切换见餐桌号页按钮）。
-                    if (tableCode != null) {
-                      setDiningMode(ref, tableCode!, DiningMode.dineIn);
-                    }
+                    setDiningMode(ref, tableCode, DiningMode.dineIn);
                     setDiningMode(ref, table.code, DiningMode.dineIn);
                     // 选桌进入：等价于扫该桌二维码（F-W001 深链）。
                     context.go('/t/${table.code}');
@@ -648,8 +703,9 @@ class OrdersTab extends ConsumerWidget {
     }
     final listAsync = ref.watch(orderListProvider(code));
     final orders = listAsync.value ?? const <Order>[];
-    // 合计栏：本桌全部订单金额总和（每单金额 → 总额）。
-    final totalFen = orders.fold(0, (sum, o) => sum + o.totalFen);
+    // 展示未取消订单总额；实际待收金额由商家结算时的服务端快照决定。
+    final totalFen = orders.where((order) => order.status != OrderStatus.cancelled)
+        .fold(0, (sum, order) => sum + order.totalFen);
     return Column(
       children: [
         Padding(
@@ -765,7 +821,7 @@ class OrdersTab extends ConsumerWidget {
           ),
         ),
         // 底部合计栏：每单金额之和 + 结账按钮（呼叫商家结账，2026-11-02）。
-        if (orders.isNotEmpty)
+        if (!listAsync.hasError && !listAsync.isLoading && orders.isNotEmpty)
           Container(
             padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg, AppSpacing.sm, AppSpacing.md, 10),
@@ -784,7 +840,7 @@ class OrdersTab extends ConsumerWidget {
                             fontSize: 11, color: AppColors.textTertiary)),
                     Row(
                       children: [
-                        const Text('合计 ',
+                        const Text('有效订单合计 ',
                             style: TextStyle(
                                 fontSize: 13,
                                 color: AppColors.textSecondary)),

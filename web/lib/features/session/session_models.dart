@@ -8,6 +8,7 @@ class TableSession {
     required this.storeName,
     required this.storeAnnouncement,
     required this.storeOpen,
+    this.tableEnabled = true,
   });
 
   final String tableToken;
@@ -17,6 +18,7 @@ class TableSession {
   final String storeName;
   final String storeAnnouncement;
   final bool storeOpen;
+  final bool tableEnabled;
 
   /// 首屏标题「门店名 · 桌台号」（F-W001）。
   String get title => '$storeName · $tableName';
@@ -29,6 +31,7 @@ class TableSession {
       tableCode: json['tableCode'] as String,
       tableId: table['id'] as String,
       tableName: table['name'] as String,
+      tableEnabled: table['enabled'] as bool? ?? true,
       storeName: store['name'] as String,
       storeAnnouncement: (store['announcement'] ?? '') as String,
       storeOpen: (store['open'] ?? true) as bool,
@@ -38,7 +41,7 @@ class TableSession {
   Map<String, dynamic> toJson() => {
         'tableToken': tableToken,
         'tableCode': tableCode,
-        'table': {'id': tableId, 'name': tableName},
+        'table': {'id': tableId, 'name': tableName, 'enabled': tableEnabled},
         'store': {
           'name': storeName,
           'announcement': storeAnnouncement,

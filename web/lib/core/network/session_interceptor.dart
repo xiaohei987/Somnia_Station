@@ -17,6 +17,11 @@ class AuthInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    final expectedCode = options.extra['tableCode'];
+    if (expectedCode != null && _session.current?.tableCode != expectedCode) {
+      return handler.reject(DioException(requestOptions: options,
+          error: AppApiException(code: 4011, message: '桌台会话已切换，请重新进入')));
+    }
     final token = _session.current?.tableToken;
     if (token != null && !options.extra.containsKey('noAuth')) {
       options.headers['Authorization'] = 'Bearer $token';
@@ -30,6 +35,8 @@ class AuthInterceptor extends Interceptor {
     final expired = inner is AppApiException && inner.isSessionExpired;
     final alreadyReplayed = err.requestOptions.extra['replayed'] == true;
     if (!expired || alreadyReplayed) return handler.next(err);
+    final expectedCode = err.requestOptions.extra['tableCode'];
+    if (expectedCode != null && _session.current?.tableCode != expectedCode) return handler.next(err);
 
     try {
       await _session.rebuild();
@@ -41,6 +48,7 @@ class AuthInterceptor extends Interceptor {
 
     // 重放原请求恰一次。
     final opts = err.requestOptions..extra['replayed'] = true;
+    if (expectedCode != null && _session.current?.tableCode != expectedCode) return handler.next(err);
     final token = _session.current?.tableToken;
     if (token != null) opts.headers['Authorization'] = 'Bearer $token';
     try {

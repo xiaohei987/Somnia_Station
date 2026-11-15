@@ -2,14 +2,14 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v0.2（**草案**） |
-| 状态 | 待团队评审，随技术选型（总体 PRD Q5）更新 |
+| 文档版本 | v0.2 |
+| 状态 | 已取代（Superseded）：正式契约见 [`docs/spec/api/`](../spec/api/README.md)，本稿仅作产品设计参考保留 |
 | 编写日期 | 2026-11-01 |
-| 下游落地 | 评审通过后拆分至各端 `docs/spec/api/` 成为正式接口文档 |
+| 下游落地 | 已拆分至各端 `docs/spec/api/` 成为正式接口文档 |
 
 > 本文档定义接口**边界与契约形态**，供前端（web/app）与后端并行设计参考。它不是最终 API 规范——后端框架、部署方式确定后，以各端 `docs/spec/api/` 的正式接口文档为准。
 >
-> **2026-11-01 更新：后端选型已确定并完成 MVP 实现（`app/backend/docs/adr/0001`），正式接口文档已落到 [`app/backend/docs/spec/api/`](../../app/backend/docs/spec/api/README.md)，与本草案冲突时以正式文档为准。** 草案中遗留的待定项（支付分支、提醒机制、图片上传、错误码表）均已在正式文档中拍实。
+> **2026-11-01 更新：后端选型已确定并完成 MVP 实现（`docs/adr/backend-0001`），正式接口文档已落到 [`docs/spec/api/`](../spec/api/README.md)，与本草案冲突时以正式文档为准。** 草案中遗留的待定项（支付分支、提醒机制、图片上传、错误码表）均已在正式文档中拍实。
 
 ## 1. 通用约定
 
@@ -33,7 +33,7 @@
 | --- | --- | --- |
 | 顾客端 | 桌台匿名会话 | 扫码后 `POST /sessions` 以 tableCode 换取 `tableToken`，后续携带于 `Authorization: Bearer <tableToken>`；下单自动绑定该桌台 |
 | 商家端 | 账号登录 JWT | `POST /auth/merchant/login` 返回 `accessToken`；携带于 `Authorization: Bearer` |
-| 店长/店员区分 | token 内嵌角色声明 | 服务端校验（对应 FR-M13 / FR-M15） |
+| 角色模型 | 统一商家账号（ADR-0003，2026-11-07 实施） | 单一商家角色，服务端不再区分店员/店长；`role` 字段遗留兼容 |
 
 安全要求：HTTPS only；token 有效期与刷新机制在后端选型后补充。
 
@@ -52,12 +52,12 @@
 | --- | --- | --- | --- |
 | GET | `/tables/{tableCode}` | 顾客 | 桌台 + 门店信息（门店名、公告、是否营业中）；无效返回 404x |
 | GET | `/merchant/tables` | 商家 | 桌台列表（含状态：空闲/就餐中） |
-| POST | `/merchant/tables` | 店长 | 新增桌台（桌号唯一） |
-| PUT | `/merchant/tables/{id}` | 店长 | 编辑桌台 |
-| DELETE | `/merchant/tables/{id}` | 店长 | 停用桌台 |
-| GET | `/merchant/tables/{id}/qrcode` | 店长 | 获取桌台二维码（PNG 图片或内容 URL） |
+| POST | `/merchant/tables` | 商家 | 新增桌台（桌号唯一） |
+| PUT | `/merchant/tables/{id}` | 商家 | 编辑桌台 |
+| DELETE | `/merchant/tables/{id}` | 商家 | 停用桌台 |
+| GET | `/merchant/tables/{id}/qrcode` | 商家 | 获取桌台二维码（PNG 图片或内容 URL） |
 | GET | `/merchant/store` | 商家 | 门店信息 |
-| PUT | `/merchant/store` | 店长 | 修改门店信息（名称/公告/营业时间） |
+| PUT | `/merchant/store` | 商家 | 修改门店信息（名称/公告/手动上下线；旧时间字段仅兼容） |
 
 ### 3.3 菜单
 
@@ -68,8 +68,8 @@
 | POST | `/merchant/dishes` | 商家 | 新增菜品（可含规格组配置） |
 | PUT | `/merchant/dishes/{id}` | 商家 | 修改菜品（价格/名称/描述/图片/规格组） |
 | PATCH | `/merchant/dishes/{id}/status` | 商家 | 状态切换，body：`{ "status": "on" \| "off" \| "soldout" }` |
-| POST | `/merchant/categories` | 店长 | 新增分类 |
-| PUT / DELETE | `/merchant/categories/{id}` | 店长 | 编辑 / 删除分类 |
+| POST | `/merchant/categories` | 商家 | 新增分类 |
+| PUT / DELETE | `/merchant/categories/{id}` | 商家 | 编辑 / 删除分类 |
 
 ### 3.4 订单
 
@@ -84,7 +84,7 @@
 | POST | `/merchant/orders/{id}/complete` | 商家 | 完成：制作中 → 已完成 |
 | GET | `/merchant/orders/events?since=` | 商家（候选） | 新订单事件轮询；若 Q4 选 WebSocket 则升级为推送通道 |
 
-### 3.5 统计（店长）
+### 3.5 统计
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -225,7 +225,7 @@
 | --- | --- |
 | 0 | 成功 |
 | 401x | 未认证 / 会话失效（需重新建立会话或登录） |
-| 403x | 无权限（如店员调用店长接口） |
+| 403x | 无权限（如非测试员调用测试工具） |
 | 404x | 资源不存在（桌台码无效、订单不存在等） |
 | 1001 | 菜品已售罄，下单失败 |
 | 1002 | 门店未营业，下单失败 |
@@ -249,4 +249,4 @@
 | --- | --- | --- | --- |
 | 2026-11-01 | v0.1 | 初稿 | — |
 | 2026-11-01 | v0.2 | 菜品模型新增规格组（specs/priceDelta）与销售单元（skuId）；下单接口新增 diningType（堂食/打包自取）与打包单 pickupNo；新增错误码 1005 | 产品决策：多规格进 M1、打包自取（扫桌台码后选择）进 M2 |
-| 2026-11-01 | v0.2 | 标注下游落地位置（`app/backend/docs/spec/api/`）；后端 MVP 已实现，草案待定项已在正式文档拍实 | — |
+| 2026-11-01 | v0.2 | 标注下游落地位置（`docs/spec/api/`）；后端 MVP 已实现，草案待定项已在正式文档拍实 | — |

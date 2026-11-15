@@ -2,8 +2,8 @@
 
 安装内容：
   %LOCALAPPDATA%\\Programs\\SomniaStation\\
-    SomniaStation.exe   服务端（含全部接口与两个 H5 页面，免装 Python）
-    static\\            顾客点餐页 / 商家工作台 / 图标
+    SomniaStation.exe   服务端（含全部接口、顾客端 Flutter 页面与商家工作台，免装 Python）
+    static\\            顾客端 Flutter 构建（flutter/）/ 商家工作台（merchant/）/ 图标
     data\\              数据库、上传图片、日志（首次启动自动创建）
     uninstall.exe       卸载程序（本程序的副本）
 
@@ -354,9 +354,8 @@ class Installer(tk.Tk):
             ips = self.lan_ips()
             self.notify(
                 "安装完成",
-                "Somnia Station 已安装到：\n%s\n\n电脑本机打开：\n%s/\n\n手机同一 Wi-Fi 打开（扫桌台二维码）：\n%s\n\n商家工作台：\n%s/m/\n账号 manager / manager123（店长）"
-                % (target, self.local_url(target), ("\n".join("%s/" % ip for ip in ips) or "（未检测到局域网地址）"),
-                   self.local_url(target)),
+                "Somnia Station 已安装到：\n%s\n\n电脑商家工作台：\n%s/m/\n\n手机商家工作台（同一 Wi-Fi）：\n%s\n\n账号 manager / manager123"
+                % (target, self.local_url(target), ("\n".join("%s/m/" % ip for ip in ips) or "（未检测到局域网地址）")),
             )
         except Exception as error:  # noqa: BLE001
             self.log("安装失败：%s" % error)

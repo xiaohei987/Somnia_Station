@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 
 from .. import config, db, domain
 from ..deps import require_merchant, require_table_session
-from ..errors import ApiError, E_COOLDOWN, E_NOT_FOUND, ok
+from ..errors import ApiError, E_COOLDOWN, E_NOT_FOUND, E_STATUS_CONFLICT, ok
 from ..schemas import ServiceCallCreate
 from ..serializers import service_call_dto
 from ..utils import iso, now_iso, short_id, utcnow
@@ -33,12 +33,17 @@ def create_call(body: ServiceCallCreate, session=Depends(require_table_session))
         created = parse_iso(last["created_at"]) if last else None
         if created and (utcnow() - created) < timedelta(seconds=config.SERVICE_CALL_COOLDOWN_SECONDS):
             raise ApiError(E_COOLDOWN, "已通知服务员，请稍候（%d 秒内不可重复呼叫）" % config.SERVICE_CALL_COOLDOWN_SECONDS)
+        store = conn.execute('SELECT payment_mode FROM stores WHERE id=?', (session['store_id'],)).fetchone()
+        # backend-0003：未收款判定按桌台聚合，不限定当前会话。
+        unpaid = conn.execute("SELECT 1 FROM orders WHERE store_id=? AND table_id=? AND payment_origin='vmq' AND paid_at IS NULL AND status!='cancelled' LIMIT 1", (session['store_id'], session['table_id'])).fetchone()
+        checkout_required = kind == 'bill' and bool((store and store['payment_mode'] == 'vmq') or unpaid)
         conn.execute(
-            "INSERT INTO service_calls (id, store_id, table_id, session_id, kind, status, note, created_at)"
-            " VALUES (?,?,?,?,?,'pending',?,?)",
-            (call_id, session["store_id"], session["table_id"], session["id"], kind, body.note or "", now),
+            "INSERT INTO service_calls (id, store_id, table_id, session_id, kind, status, note, created_at, checkout_required)"
+            " VALUES (?,?,?,?,?,'pending',?,?,?)",
+            (call_id, session["store_id"], session["table_id"], session["id"], kind, body.note or "", now, int(checkout_required)),
         )
-    domain.emit_event(session["store_id"], "service_call.created", "", {"callId": call_id, "tableId": session["table_id"]})
+    domain.emit_event(session["store_id"], "service_call.created", "",
+                      {"callId": call_id, "tableId": session["table_id"], "kind": kind, "checkoutRequired": bool(checkout_required)})
     result = service_call_dto(db.query_one("SELECT * FROM service_calls WHERE id=?", (call_id,)))
     result["cooldownSeconds"] = config.SERVICE_CALL_COOLDOWN_SECONDS
     return ok(result)
@@ -58,8 +63,15 @@ def list_calls(status: Optional[str] = Query(default=None), staff=Depends(requir
 
 @router.post("/merchant/service-calls/{call_id}/resolve", summary="标记已处理")
 def resolve_call(call_id: str, staff=Depends(require_merchant)):
-    call = db.query_one("SELECT * FROM service_calls WHERE id=? AND store_id=?", (call_id, staff["store_id"]))
-    if not call:
-        raise ApiError(E_NOT_FOUND, "呼叫不存在")
-    db.execute("UPDATE service_calls SET status='resolved', resolved_at=? WHERE id=?", (now_iso(), call_id))
+    with db.write() as conn:
+        call = conn.execute("SELECT * FROM service_calls WHERE id=? AND store_id=?", (call_id, staff["store_id"])).fetchone()
+        if not call:
+            raise ApiError(E_NOT_FOUND, "呼叫不存在")
+        if call['kind'] == 'bill':
+            store = conn.execute('SELECT payment_mode FROM stores WHERE id=?', (staff['store_id'],)).fetchone()
+            # backend-0003：未收款判定按桌台聚合，不限定呼叫所属会话。
+            pending = conn.execute("SELECT 1 FROM orders WHERE store_id=? AND table_id=? AND payment_origin='vmq' AND paid_at IS NULL AND status!='cancelled' LIMIT 1", (staff['store_id'], call['table_id'])).fetchone()
+            if call['checkout_required'] or (store and store['payment_mode'] == 'vmq') or pending:
+                raise ApiError(E_STATUS_CONFLICT, '结账呼叫须在结算成功后处理')
+        conn.execute("UPDATE service_calls SET status='resolved', resolved_at=? WHERE id=?", (now_iso(), call_id))
     return ok(service_call_dto(db.query_one("SELECT * FROM service_calls WHERE id=?", (call_id,))))

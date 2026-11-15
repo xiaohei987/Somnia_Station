@@ -64,6 +64,7 @@ def main():
                     elif path == '/merchant/tables': data = {'list': []}
                     elif path == '/merchant/service-calls': data = {'list': [], 'total': 0}
                     elif path == '/merchant/orders/summary': data = {'pending_accept': 25, 'pendingTotal': 25}
+                    elif path == '/merchant/orders/pending-snapshot': data = {'orderIds': [order['orderId'] for order in orders if order['status'] == 'pending_accept']}
                     elif path == '/merchant/orders/events': data = {'cursor': 1, 'events': [], 'firstPoll': True}
                     elif path == '/merchant/orders':
                         status = query.get('status', [''])[0]

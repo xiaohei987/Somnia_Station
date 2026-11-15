@@ -5,14 +5,9 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.InputType;
-import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -21,11 +16,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.provider.Settings;
+import org.json.JSONObject;
 import android.widget.Toast;
 
 import java.net.DatagramPacket;
@@ -37,7 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Somnia Station 手机端（店员/店长工作台外壳）。
  *
- * 打开即连门店后端：默认尝试局域网自动发现（UDP 8123），失败则让用户填写地址。
+ * 打开 App 一律直接加载工作台登录页，地址按「启动意图/深链 → 已保存 → 构建默认」取值；
+ * 任何情况下不出现手动填地址界面，连接失败用「重试 / 自动发现」兜底。
  * 页面本体是后端同进程托管的 /m/ 工作台，所以无需在 App 里重复实现业务。
  */
 public class MainActivity extends Activity {
@@ -52,6 +45,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private String pendingFileLabel = "";
     private ValueCallback<Uri[]> fileCallback;
+    private boolean listenerEnablePending;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,10 +57,37 @@ public class MainActivity extends Activity {
         }
         String saved = fromIntent != null ? fromIntent : prefs.getString(KEY_BASE, null);
         if (saved == null || saved.isEmpty()) {
-            showSetup("首次使用：请填写门店电脑地址（同一 Wi-Fi）");
-        } else {
-            openWeb(saved);
+            saved = getString(R.string.default_server_base);
+            prefs.edit().putString(KEY_BASE, saved).apply();
         }
+        openWeb(saved);
+    }
+
+    private boolean notificationAccessGranted() {
+        android.content.ComponentName component = new android.content.ComponentName(this, PaymentNotificationService.class);
+        if (android.os.Build.VERSION.SDK_INT >= 27) {
+            android.app.NotificationManager manager = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            return manager != null && manager.isNotificationListenerAccessGranted(component);
+        }
+        String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return enabled != null && enabled.contains(getPackageName() + "/");
+    }
+
+    private void showNotificationPermissionPrompt() {
+        new AlertDialog.Builder(this).setTitle("开启收款通知监听")
+                .setMessage("开启后，系统会允许本应用读取通知。本功能仅处理支持的微信和支付宝收款通知；你可以随时在系统设置中关闭。")
+                .setPositiveButton("前往开启", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
+                        catch (Exception ignored) { Toast.makeText(MainActivity.this, "请在系统设置中开启通知读取权限", Toast.LENGTH_LONG).show(); }
+                    }
+                }).setNegativeButton("稍后再说", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        listenerEnablePending = false; sendListenerStatus();
+                    }
+                }).setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+                    @Override public void onCancel(android.content.DialogInterface dialog) { listenerEnablePending = false; }
+                }).show();
     }
 
     /** 支持 somnia://open?base=http://192.168.1.10:8000 以及 extra "base"。 */
@@ -89,146 +110,6 @@ public class MainActivity extends Activity {
             }
         }
         return value == null ? null : normalize(value);
-    }
-
-    // ---------------- 设置页（F-M009：暖色浅色视觉，与 /m/ 工作台一致） ----------------
-    private void showSetup(String hint) {
-        ScrollView scroller = new ScrollView(this);
-        scroller.setFillViewport(true);
-        scroller.setBackgroundColor(Color.parseColor("#F7F5F2"));
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(16);
-        root.setPadding(pad, dp(32), pad, dp(24));
-
-        TextView title = new TextView(this);
-        title.setText("Somnia Station");
-        title.setTextSize(22);
-        title.setTextColor(Color.parseColor("#1F2329"));
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        root.addView(title);
-
-        TextView sub = new TextView(this);
-        sub.setText("堂食扫码点餐 · 商家工作台");
-        sub.setTextSize(13);
-        sub.setTextColor(Color.parseColor("#475569"));
-        sub.setPadding(0, dp(4), 0, dp(16));
-        root.addView(sub);
-
-        TextView tip = new TextView(this);
-        tip.setText(hint + "\n更换地址或端口后需要重新登录；请尽量保持访问地址不变。");
-        tip.setTextSize(13);
-        tip.setTextColor(Color.parseColor("#93500A"));
-        tip.setBackgroundColor(Color.parseColor("#FDF0E0"));
-        tip.setPadding(dp(12), dp(12), dp(12), dp(12));
-        LinearLayout.LayoutParams tipParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        android.graphics.drawable.GradientDrawable tipBg = new android.graphics.drawable.GradientDrawable();
-        tipBg.setColor(Color.parseColor("#FDF0E0"));
-        tipBg.setCornerRadius(dp(8));
-        tip.setBackground(tipBg);
-        root.addView(tip, tipParams);
-
-        final EditText input = new EditText(this);
-        input.setHint("http://192.168.1.10:8000");
-        input.setText(prefs.getString(KEY_BASE, ""));
-        input.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
-        input.setSingleLine(true);
-        input.setTextSize(15);
-        input.setTextColor(Color.parseColor("#1F2329"));
-        input.setHintTextColor(Color.parseColor("#5B6472"));
-        input.setPadding(dp(12), dp(12), dp(12), dp(12));
-        input.setMinHeight(dp(48));
-        android.graphics.drawable.GradientDrawable inputBg = new android.graphics.drawable.GradientDrawable();
-        inputBg.setColor(Color.WHITE);
-        inputBg.setCornerRadius(dp(8));
-        inputBg.setStroke(dp(1), Color.parseColor("#838E9E"));
-        input.setBackground(inputBg);
-        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        inputParams.topMargin = dp(16);
-        root.addView(input, inputParams);
-
-        final TextView status = new TextView(this);
-        status.setTextSize(13);
-        status.setTextColor(Color.parseColor("#475569"));
-        status.setPadding(0, dp(12), 0, dp(8));
-        root.addView(status);
-
-        Button discover = new Button(this);
-        discover.setText("自动发现同一 Wi-Fi 下的门店电脑");
-        discover.setTextSize(14);
-        discover.setMinHeight(dp(48));
-        discover.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                status.setText("正在搜索…（需手机与门店电脑连同一 Wi-Fi）");
-                discoverServerAsync(new DiscoveryCallback() {
-                    @Override
-                    public void onFound(String base) {
-                        input.setText(base);
-                        status.setText("已找到：" + base);
-                    }
-
-                    @Override
-                    public void onFailed() {
-                        status.setText("没搜到。请确认电脑已启动、手机同一 Wi-Fi，然后手动填写地址（见电脑启动窗口打印的「手机同一 Wi-Fi」一行）。");
-                    }
-                });
-            }
-        });
-        LinearLayout.LayoutParams discoverParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        discoverParams.topMargin = dp(8);
-        root.addView(discover, discoverParams);
-
-        Button save = new Button(this);
-        save.setText("保存并连接");
-        save.setTextColor(Color.WHITE);
-        save.setTextSize(16);
-        save.setTypeface(null, android.graphics.Typeface.BOLD);
-        save.setMinHeight(dp(48));
-        android.graphics.drawable.GradientDrawable saveBg = new android.graphics.drawable.GradientDrawable();
-        saveBg.setColor(Color.parseColor("#B83D0B"));
-        saveBg.setCornerRadius(dp(8));
-        save.setBackground(saveBg);
-        save.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String base = normalize(input.getText().toString());
-                if (base == null) {
-                    Toast.makeText(MainActivity.this, "地址格式应为 http://电脑IP:8000", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                prefs.edit().putString(KEY_BASE, base).apply();
-                openWeb(base);
-            }
-        });
-        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        saveParams.topMargin = dp(12);
-        root.addView(save, saveParams);
-
-        Button qr = new Button(this);
-        qr.setText("扫桌上的二维码试试（浏览器打开）");
-        qr.setTextSize(14);
-        qr.setMinHeight(dp(48));
-        qr.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Toast.makeText(MainActivity.this, "顾客端直接用手机相机扫桌台码即可，无需本 App", Toast.LENGTH_LONG).show();
-            }
-        });
-        LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        qrParams.topMargin = dp(8);
-        qrParams.bottomMargin = dp(8);
-        root.addView(qr, qrParams);
-
-        scroller.addView(root, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        setContentView(scroller);
     }
 
     private String normalize(String raw) {
@@ -275,7 +156,13 @@ public class MainActivity extends Activity {
             web.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                    return !url.startsWith("http");
+                    return handleWebNavigation(view, url);
+                }
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    if (!request.isForMainFrame()) return true;
+                    return handleWebNavigation(view, request.getUrl().toString());
                 }
 
                 @Override
@@ -355,6 +242,121 @@ public class MainActivity extends Activity {
         web.loadUrl(base + "/m/");
     }
 
+    /** Listener commands contain no credentials and are accepted only from the configured HTTPS workbench. */
+    private boolean handleWebNavigation(WebView view, String url) {
+        if (url.startsWith("somnia://listener-")) {
+            if (!isTrustedMerchantPage(view.getUrl()) || !ListenerHttp.validBase(prefs.getString(KEY_BASE, ""))) return true;
+            if ("somnia://listener-status".equals(url)) sendListenerStatus();
+            // F-M014：桌台结算抽屉打开时经 listener-start 自动拉起，与呼叫页开关同机制。
+            else if ("somnia://listener-enable".equals(url) || "somnia://listener-start".equals(url)) prepareListener();
+            else if ("somnia://listener-disable".equals(url)) disableListener();
+            else if ("somnia://listener-commit".equals(url)) commitListener();
+            else if ("somnia://listener-review".equals(url)) showListenerReview(new ListenerCredentials(this));
+            return true;
+        }
+        return !url.startsWith("http://") && !url.startsWith("https://");
+    }
+
+    private void sendListenerStatus() {
+        if (web == null || !isTrustedMerchantPage(web.getUrl())) return;
+        ListenerCredentials saved = new ListenerCredentials(this);
+        JSONObject value = new JSONObject();
+        try {
+            boolean enabled = !saved.token().isEmpty() && saved.base().equals(prefs.getString(KEY_BASE, ""));
+            value.put("enabled", enabled);
+            value.put("deviceId", enabled ? saved.deviceId() : "");
+            value.put("permission", notificationAccessGranted());
+            value.put("connected", PaymentNotificationService.isConnected());
+            value.put("review", saved.review());
+        } catch (Exception ignored) { return; }
+        web.evaluateJavascript("window.somniaListenerNative && window.somniaListenerNative(" + value.toString() + ")", null);
+    }
+
+    private void prepareListener() {
+        if (!notificationAccessGranted()) { listenerEnablePending = true; showNotificationPermissionPrompt(); return; }
+        listenerEnablePending = false;
+        if (!PaymentNotificationService.isConnected()) {
+            Toast.makeText(this, "系统监听尚未连接，请检查通知权限和后台运行限制", Toast.LENGTH_LONG).show();
+            sendListenerStatus(); return;
+        }
+        final ListenerCredentials saved = new ListenerCredentials(this);
+        if (saved.review()) { showListenerReview(saved); return; }
+        ListenerQueue queue = new ListenerQueue(this);
+        final StringBuilder clues = new StringBuilder();
+        try (android.database.Cursor c = queue.getReadableDatabase().rawQuery("SELECT event_id,channel,cents FROM queue ORDER BY rowid LIMIT 50", null)) {
+            while (c.moveToNext()) clues.append(c.getInt(1) == 1 ? "微信 " : "支付宝 ")
+                    .append(String.format(java.util.Locale.US, "%.2f", c.getLong(2) / 100.0))
+                    .append(" 元 事件 ").append(c.getString(0)).append("\n");
+        } finally { queue.close(); }
+        if (clues.length() > 0) {
+            new AlertDialog.Builder(this).setTitle("有未上报的收款线索")
+                    .setMessage("请先对照实际收款账户、Vmq 与结算记录人工核对；确认后可清除本机队列，再次开启监听。\n\n" + clues)
+                    .setNegativeButton("返回核对", null).setPositiveButton("已核对，清除本机队列", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) {
+                            ListenerQueue q = new ListenerQueue(MainActivity.this);
+                            try { q.clearAll(); } finally { q.close(); }
+                            saved.clearReview(); sendListenerStatus();
+                        }
+                    }).show();
+            return;
+        }
+        web.evaluateJavascript("window.somniaListenerAuthorize && window.somniaListenerAuthorize()", null);
+    }
+
+    private void commitListener() {
+        final String origin = prefs.getString(KEY_BASE, "");
+        web.evaluateJavascript("window.somniaTakeListenerAuthorization ? window.somniaTakeListenerAuthorization() : null", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String value) {
+                try {
+                    JSONObject result = new JSONObject(value);
+                    String token = result.getString("deviceToken"), id = result.getString("deviceId");
+                    if (!token.matches("[A-Za-z0-9_-]{43}") || !id.matches("[0-9a-f]{32}") || !notificationAccessGranted()
+                            || !origin.equals(prefs.getString(KEY_BASE, "")) || web == null || !isTrustedMerchantPage(web.getUrl())) throw new IllegalStateException();
+                    new ListenerCredentials(MainActivity.this).save(origin, token, id);
+                    PaymentNotificationService.syncNow();
+                } catch (Exception error) { Toast.makeText(MainActivity.this, "设备授权失败，请重新开启", Toast.LENGTH_LONG).show(); }
+                sendListenerStatus();
+            }
+        });
+    }
+
+    private void disableListener() {
+        final ListenerCredentials saved = new ListenerCredentials(this);
+        final String base = saved.base(), token = saved.token();
+        saved.clear();
+        new Thread(new Runnable() { @Override public void run() {
+            try { if (!token.isEmpty()) ListenerHttp.post(base, "/payment-listener/disconnect", token, new JSONObject()); }
+            catch (Exception ignored) { }
+        }}).start();
+        sendListenerStatus();
+    }
+
+    private boolean isTrustedMerchantPage(String pageUrl) {
+        try {
+            Uri base = Uri.parse(prefs.getString(KEY_BASE, ""));
+            Uri page = Uri.parse(pageUrl == null ? "" : pageUrl);
+            String scheme = base.getScheme();
+            String path = page.getPath();
+            if (scheme == null || base.getHost() == null || base.getUserInfo() != null || page.getUserInfo() != null || path == null) return false;
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
+            if (!scheme.equalsIgnoreCase(page.getScheme()) || !base.getHost().equalsIgnoreCase(page.getHost())) return false;
+            int basePort = base.getPort() == -1 ? ("https".equalsIgnoreCase(scheme) ? 443 : 80) : base.getPort();
+            int pagePort = page.getPort() == -1 ? ("https".equalsIgnoreCase(scheme) ? 443 : 80) : page.getPort();
+            return basePort == pagePort && (path.equals("/m") || path.startsWith("/m/") || path.startsWith("/_workbench_v19/m/"));
+        } catch (Exception ignored) { return false; }
+    }
+
+    private void showListenerReview(final ListenerCredentials saved) {
+        new AlertDialog.Builder(this).setTitle("恢复上传")
+                .setMessage("请先对照微信、支付宝、Vmq 和结算记录，确认允许恢复自动上传。")
+                .setNegativeButton("稍后处理", null)
+                .setPositiveButton("已核对，恢复上传", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        saved.clearReview(); PaymentNotificationService.syncNow(); sendListenerStatus();
+                    }
+                }).show();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == REQ_FILE) {
@@ -371,17 +373,12 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    /** 连接失败兜底：只提供「重试」和「自动发现」，全程无手动输入地址的入口。 */
     private void showOfflineDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("连不上门店")
-                .setMessage("无法打开工作台页面。检查：\n1. 门店电脑上的 Somnia Station 是否在运行\n2. 手机与电脑是否连同一 Wi-Fi\n3. 地址是否填对（形如 http://192.168.1.10:8000）")
-                .setPositiveButton("重新填地址", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        showSetup("请确认门店电脑地址");
-                    }
-                })
-                .setNegativeButton("重试", new android.content.DialogInterface.OnClickListener() {
+                .setMessage("无法打开工作台页面。请检查：\n1. 门店电脑上的 Somnia Station 是否在运行\n2. 手机与电脑是否连同一 Wi-Fi\n\n也可以点「自动发现」搜索同一 Wi-Fi 下的门店电脑。")
+                .setPositiveButton("重试", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         String base = prefs.getString(KEY_BASE, null);
@@ -394,7 +391,41 @@ public class MainActivity extends Activity {
                         }
                     }
                 })
+                .setNegativeButton("自动发现", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        autoDiscoverAndReconnect();
+                    }
+                })
                 .show();
+    }
+
+    /** UDP 广播发现门店电脑：发现成功即自动保存地址并重连；失败给出网络排查提示，不提供手动输入。 */
+    private void autoDiscoverAndReconnect() {
+        Toast.makeText(this, "正在搜索同一 Wi-Fi 下的门店电脑…", Toast.LENGTH_SHORT).show();
+        discoverServerAsync(new DiscoveryCallback() {
+            @Override
+            public void onFound(String base) {
+                prefs.edit().putString(KEY_BASE, base).apply();
+                Toast.makeText(MainActivity.this, "已找到：" + base + "，正在连接", Toast.LENGTH_SHORT).show();
+                openWeb(base);
+            }
+
+            @Override
+            public void onFailed() {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("没有发现门店电脑")
+                        .setMessage("请排查网络后重试：\n1. 门店电脑已启动，Somnia Station 正在运行\n2. 手机与电脑连接同一 Wi-Fi（路由器的 AP 隔离会拦截）\n3. 电脑防火墙已放行 8000 端口和 UDP 8123 发现端口\n\n更换部署地址由部署方重新构建 APK 或通过 somnia:// 深链传入；更换地址或端口后需要重新登录。")
+                        .setNegativeButton("知道了", null)
+                        .setPositiveButton("再试一次", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface dialog, int which) {
+                                autoDiscoverAndReconnect();
+                            }
+                        })
+                        .show();
+            }
+        });
     }
 
     // ---------------- 地址自动发现 ----------------
@@ -484,8 +515,34 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            android.content.ComponentName component = new android.content.ComponentName(this, PaymentNotificationService.class);
+            if (notificationAccessGranted()) {
+                android.service.notification.NotificationListenerService.requestRebind(component);
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (!notificationAccessGranted() || PaymentNotificationService.isConnected()) return;
+                        android.content.ComponentName listener = new android.content.ComponentName(MainActivity.this, PaymentNotificationService.class);
+                        android.content.pm.PackageManager pm = getPackageManager();
+                        pm.setComponentEnabledSetting(listener, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+                        pm.setComponentEnabledSetting(listener, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+                    }
+                }, 2000);
+            }
+        }
         if (web != null) {
             web.onResume();
+            sendListenerStatus();
+            if (listenerEnablePending) {
+                listenerEnablePending = false;
+                if (notificationAccessGranted()) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (web != null && isTrustedMerchantPage(web.getUrl())) prepareListener();
+                        }
+                    }, 2500);
+                }
+            }
         }
     }
 
@@ -495,9 +552,5 @@ public class MainActivity extends Activity {
             web.onPause();
         }
         super.onPause();
-    }
-
-    private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 }

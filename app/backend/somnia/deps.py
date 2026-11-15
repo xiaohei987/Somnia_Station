@@ -1,4 +1,4 @@
-"""FastAPI 依赖：商家鉴权、店长权限、顾客桌台会话、对外基地址推断。"""
+"""FastAPI 依赖：商家鉴权（统一商家账号）、顾客桌台会话、对外基地址推断。"""
 from __future__ import annotations
 
 from typing import Optional
@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import Depends, Request
 
 from . import config, db, security
-from .errors import ApiError, E_AUTH, E_FORBIDDEN
+from .errors import ApiError, E_AUTH
 
 
 def _bearer(request: Request) -> Optional[str]:
@@ -52,12 +52,6 @@ def require_merchant_flexible(request: Request, token: Optional[str] = None):
     if not value:
         raise ApiError(E_AUTH, "缺少登录凭据，请先登录")
     return merchant_from_token(value)
-
-
-def require_manager(staff=Depends(require_merchant)):
-    if staff["role"] != "manager":
-        raise ApiError(E_FORBIDDEN, "该操作需要店长权限")
-    return staff
 
 
 def require_table_session(request: Request):

@@ -37,12 +37,30 @@ __pycache__/
 venv/
 app/backend/data/
 !app/backend/data/.gitkeep
-app/backend/docs/screenshots/*.tmp
+# 顾客端 Flutter Web 构建产物（由 scripts/sync_flutter_web.py 同步，不入库，ADR-0004 D2）
+app/backend/static/flutter/
+docs/screenshots/*.tmp
 .pytest_cache/
+# 本地调试运行实例（config/secret/logs/uploads，不入库）
+app/backend/.tmp-debug/
 
 # ===== 本地辅助脚本 =====
 start_web.bat
+start_backend.bat
+start_all.bat
+/app/start_all.ps1
+# 本地测试用批处理脚本（不影响打包或正式启动脚本）
+test*.bat
+*_test.bat
+*_tests.bat
+
+# ===== 测试截图（跑完即删，不入库） =====
+debug/tmp-*/
+docs/screenshots/emulator-*.png
 
 # ===== 打包产物 =====
 app/backend/build/
 app/backend/release/*.exe.tmp
+
+# ===== debug 本地后端副本（调试用，不纳入版本控制） =====
+/backend/

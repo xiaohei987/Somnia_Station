@@ -150,6 +150,47 @@ async def main():
         await a.locator('#doLogin').wait_for()
         assert not await a.evaluate('key => localStorage.getItem(key)', KEY)
         await context.unroute('**/auth/merchant/refresh', hold_refresh)
+        # An old account's in-flight store refresh must not overwrite the new
+        # account's store after logout and tester login.
+        await a.locator('#username').fill('manager'); await a.locator('#password').fill('manager123')
+        await a.locator('#doLogin').click(); await a.locator('#logoutBtn').wait_for()
+        old_store_ready, release_store = asyncio.Event(), asyncio.Event()
+        held = []
+        async def hold_old_store(route):
+            if not held and route.request.method == 'GET':
+                held.append(1)
+                response = await route.fetch()
+                old_store_ready.set()
+                await release_store.wait()
+                await route.fulfill(response=response)
+            else:
+                await route.continue_()
+        await context.route('**/api/v1/merchant/store', hold_old_store)
+        await a.locator('[data-view=settings]').click()
+        await asyncio.wait_for(old_store_ready.wait(), timeout=10)
+        logout_ready, release_logout = asyncio.Event(), asyncio.Event()
+        async def hold_logout(route):
+            response = await route.fetch()
+            logout_ready.set()
+            await release_logout.wait()
+            await route.fulfill(response=response)
+        await context.route('**/api/v1/auth/merchant/logout-session', hold_logout)
+        await a.locator('#logoutBtn').click()
+        await asyncio.wait_for(logout_ready.wait(), timeout=10)
+        await a.locator('#username').fill('test'); await a.locator('#password').fill('test123?')
+        release_logout.set()
+        await asyncio.sleep(.3)
+        assert await a.locator('#username').input_value() == 'test'
+        assert await a.locator('#password').input_value() == 'test123?'
+        await context.unroute('**/api/v1/auth/merchant/logout-session', hold_logout)
+        await a.locator('#doLogin').click(); await a.locator('[data-view=test]').wait_for()
+        await a.locator('[data-view=settings]').click()
+        await a.wait_for_function("document.querySelector('#storeName')?.value === '测试门店'")
+        release_store.set()
+        await asyncio.sleep(.4)
+        await a.locator('[data-view=orders]').click()
+        assert await a.locator('.topbar h1').inner_text() == '测试门店', 'old account store leaked after account switch'
+        await context.unroute('**/api/v1/merchant/store', hold_old_store)
         await browser.close()
         print('PASS: parallel renewal, crash recovery, safe writes, offline and concurrent logout')
 

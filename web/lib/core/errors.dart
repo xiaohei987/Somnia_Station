@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 
-/// 业务错误：响应信封 `{code, message, data}` 中 `code != 0`（web/docs/spec/api/README.md）。
+/// 业务错误：响应信封 `{code, message, data}` 中 `code != 0`（docs/spec/api/README.md）。
 class AppApiException implements Exception {
   AppApiException({required this.code, required this.message});
 

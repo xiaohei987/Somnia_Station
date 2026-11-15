@@ -55,7 +55,6 @@ def issue_merchant_token(staff_row, ttl_hours: Optional[int] = None, session_id:
     payload = {
         "sub": staff_row["id"],
         "username": staff_row["username"],
-        "role": staff_row["role"],
         "storeId": staff_row["store_id"],
         "iat": now,
         "exp": now + ttl * 3600,

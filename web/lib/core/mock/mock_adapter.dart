@@ -6,7 +6,7 @@ import 'package:dio/dio.dart';
 
 /// 内置 mock 适配器（`API_BASE_URL` 为空时启用）。
 ///
-/// 严格按 web/docs/spec/api/ 各文档的数据结构返回，并模拟状态推进，
+/// 严格按 docs/spec/api/ 各文档（web-* 前缀草案）的数据结构返回，并模拟状态推进，
 /// 覆盖全部验收场景（F-W001 错误码 / F-W003 售罄 / F-W008 下单校验 /
 /// F-W009 轮询推进与拒单 / F-W013 冷却 / F-W014 不可售组合 / F-W015 取餐号 /
 /// ADR-0003 401x 重建重放）。
@@ -42,6 +42,7 @@ class MockAdapter implements HttpClientAdapter {
   final Map<String, int> _lastCallAt = {};
   final Map<String, int> _lastCheckoutAt = {};
   final Map<String, _MockOrder> _orders = {};
+  final Map<String, String> _idempotentOrders = {};
 
   Map<String, dynamic> _storeOf(String code) => {
         'name': 'XX 烧烤',
@@ -81,11 +82,13 @@ class MockAdapter implements HttpClientAdapter {
   ) async {
     if (method == 'POST' && path == '/api/v1/sessions') return _session(options);
     if (method == 'GET' && path == '/api/v1/tables') {
-      // 桌台列表（选桌）：门店公开信息，不要求会话。
+      _requireToken(options);
       return {'tables': _tableList()};
     }
+    if (method == 'GET' && path == '/api/v1/session-context') {
+      return _table(_tableCodeOf(_requireToken(options)));
+    }
     if (method == 'GET' && path.startsWith('/api/v1/tables/')) {
-      _requireToken(options);
       return _table(path.split('/').last);
     }
     if (method == 'GET' && path == '/api/v1/menu') {
@@ -93,6 +96,12 @@ class MockAdapter implements HttpClientAdapter {
       return {'categories': _menu()};
     }
     if (method == 'POST' && path == '/api/v1/orders') return _createOrder(options);
+    if (method == 'GET' && path == '/api/v1/orders') {
+      final token = _requireToken(options);
+      final ids = _orders.values.where((order) => order.ownerToken == token).map((order) => order.orderId).toList().reversed;
+      final list = [for (final id in ids) _getOrder(token, id)];
+      return {'list': list, 'total': list.length};
+    }
     if (method == 'GET' && path.startsWith('/api/v1/orders/')) {
       return _getOrder(_requireToken(options), path.split('/').last);
     }
@@ -121,6 +130,12 @@ class MockAdapter implements HttpClientAdapter {
     final code = body['tableCode'] as String? ?? '';
     if (code == 't-stopped') throw _MockError(1003, '桌台已停用');
     if (!_tableNames.containsKey(code)) throw _MockError(4040, '桌台码无效');
+
+    final previous = body['previousToken'] as String?;
+    if (previous != null) {
+      if (_tokenToTable[previous] != code) throw _MockError(4011, '桌台会话已失效，请重新扫码');
+      return {'tableToken': previous, 'table': _tableRow(code), 'store': _storeOf(code)};
+    }
 
     _sessionSeq++;
     final table = _tableRow(code);
@@ -152,8 +167,13 @@ class MockAdapter implements HttpClientAdapter {
   // ---------- 下单（F-W008 / F-W014 / F-W015） ----------
 
   Map<String, dynamic> _createOrder(RequestOptions options) {
-    final tableCode = _tableCodeOf(_requireToken(options));
+    final token = _requireToken(options);
+    final tableCode = _tableCodeOf(token);
     final body = _decode(options);
+    final clientOrderNo = (body['clientOrderNo'] as String?) ?? '';
+    final idempotencyKey = '$token|$clientOrderNo';
+    final previousOrder = clientOrderNo.isEmpty ? null : _idempotentOrders[idempotencyKey];
+    if (previousOrder != null) return _getOrder(token, previousOrder);
     if (tableCode == 't-closed') throw _MockError(1002, '门店未营业');
 
     final dishes = _dishIndex();
@@ -183,6 +203,9 @@ class MockAdapter implements HttpClientAdapter {
         unit = sku.first['price'] as int;
         specNames = _specNamesOf(dish, (sku.first['optionIds'] as List).cast<String>());
       }
+      if (raw['confirmedPrice'] != unit) {
+        throw _MockError(1008, '菜品价格已变化，请重新确认');
+      }
       total += unit * quantity;
       items.add({
         'dishId': dishId,
@@ -203,12 +226,14 @@ class MockAdapter implements HttpClientAdapter {
       orderId: orderId,
       diningType: diningType,
       tableCode: tableCode,
+      ownerToken: token,
       total: total,
       items: items,
       createdAt: now,
       reject: reject,
       pickupNo: diningType == 'takeaway' ? 'P-${_pickupSeq++}' : null,
     );
+    if (clientOrderNo.isNotEmpty) _idempotentOrders[idempotencyKey] = orderId;
 
     return {
       'orderId': orderId,
@@ -225,7 +250,7 @@ class MockAdapter implements HttpClientAdapter {
   Map<String, dynamic> _getOrder(String token, String orderId) {
     _tableCodeOf(token);
     final order = _orders[orderId];
-    if (order == null) throw _MockError(4040, '订单不存在');
+    if (order == null || order.ownerToken != token) throw _MockError(4040, '订单不存在');
     final status = _statusOf(order);
     final rejectReason = status == 'cancelled'
         ? '菜品临时缺货，已为您拒单，欢迎重新下单'
@@ -496,6 +521,7 @@ class _MockOrder {
     required this.orderId,
     required this.diningType,
     required this.tableCode,
+    required this.ownerToken,
     required this.total,
     required this.items,
     required this.createdAt,
@@ -506,6 +532,7 @@ class _MockOrder {
   final String orderId;
   final String diningType;
   final String tableCode;
+  final String ownerToken;
   final int total;
   final List<Map<String, dynamic>> items;
   final DateTime createdAt;
@@ -515,61 +542,61 @@ class _MockOrder {
 
 /// 菜品图片池（mock 演示用）。
 ///
-/// - `本地路径`（web/images/menu/）：原 chuimg / 699pic 图床有 Referer 防盗链，
-///   浏览器直链被拒，已下载到工程内随 dev server 提供；
-/// - `https 直链`：nximg / zhimg / sinaimg 无防盗链，浏览器可直接加载；
-/// - 任何图片加载失败时 UI 自动回退占位图（见 DishCard）。
+/// 全部为工程内本地图（web/images/menu/，随 Flutter 构建同源提供）：
+/// 原 chuimg / 699pic 图床有 Referer 防盗链，nximg / zhimg / sinaimg 直链在
+/// CanvasKit 下因 CORS 加载失败，2026-11-07 起全部下载内化，不再使用外链；
+/// 任何图片加载失败时 UI 自动回退占位图（见 DishCard）。
 class MockMenuImg {
   MockMenuImg._();
 
   // 牛肉串（下厨房 / 美食天下）
   static const beef1 = '/images/menu/beef1.jpg';
-  static const beef2 = 'https://pic.nximg.cn/file/20200513/6789926_151331149086_2.jpg';
+  static const beef2 = '/images/menu/beef2.jpg';
   static const beef3 = '/images/menu/beef3.jpg';
-  static const beef4 = 'https://pic.nximg.cn/file/20220330/28488279_133220551106_2.jpg';
+  static const beef4 = '/images/menu/beef4.jpg';
   static const beef5 = '/images/menu/beef5.jpg';
   static const beef6 = '/images/menu/beef6.jpg';
   static const beef7 = '/images/menu/beef7.jpg';
   static const beef8 = '/images/menu/beef8.jpg';
-  static const beef9 = 'https://pic.nximg.cn/file/20241230/10999350_175513104100_2.jpg';
-  static const beef10 = 'https://pic.nximg.cn/file/20240408/35275447_101807749102_2.jpg';
+  static const beef9 = '/images/menu/beef9.jpg';
+  static const beef10 = '/images/menu/beef10.jpg';
 
   // 羊肉串
   static const lambA = '/images/menu/lambA.jpg';
-  static const lambB = 'https://pic.nximg.cn/file/20230529/11283626_205141182100_2.jpg';
-  static const lambC = 'https://pic.nximg.cn/file/20230529/11283626_220149014100_2.jpg';
-  static const lambD = 'https://pic.nximg.cn/file/20230529/11283626_205005180106_2.jpg';
+  static const lambB = '/images/menu/lambB.jpg';
+  static const lambC = '/images/menu/lambC.jpg';
+  static const lambD = '/images/menu/lambD.jpg';
   static const lambE = '/images/menu/lambE.jpg';
 
   // 五花肉串
-  static const pork1 = 'https://n.sinaimg.cn/sinakd10112/234/w640h394/20220301/0707-baf822f769a7ec07673689d88e33d314.jpg';
-  static const pork2 = 'https://pic.nximg.cn/file/20241231/10999350_085525098101_2.jpg';
-  static const pork3 = 'https://pic.nximg.cn/file/20240615/30741036_183213194126_2.jpg';
-  static const pork4 = 'https://pic.nximg.cn/file/20240615/30741036_183112191124_2.jpg';
+  static const pork1 = '/images/menu/pork1.jpg';
+  static const pork2 = '/images/menu/pork2.jpg';
+  static const pork3 = '/images/menu/pork3.jpg';
+  static const pork4 = '/images/menu/pork4.jpg';
   static const pork5 = '/images/menu/pork5.jpg';
   static const pork6 = '/images/menu/pork6.jpg';
 
   // 鸡爪 / 鸡翅
-  static const chickenFeet1 = 'https://pic.nximg.cn/file/20241115/32620414_170041513101_2.jpg';
-  static const chickenFeet2 = 'https://pic.nximg.cn/file/20250707/34902286_143157148101_2.jpg';
+  static const chickenFeet1 = '/images/menu/chickenFeet1.jpg';
+  static const chickenFeet2 = '/images/menu/chickenFeet2.jpg';
   static const chickenFeet3 = '/images/menu/chickenFeet3.jpg';
 
   // 掌中宝 / 脆骨
-  static const cartilage1 = 'https://pic.nximg.cn/file/20240309/35197280_151411922100_2.jpg';
-  static const cartilage2 = 'https://pic.nximg.cn/file/20220826/3018779_153516328101_2.jpg';
+  static const cartilage1 = '/images/menu/cartilage1.jpg';
+  static const cartilage2 = '/images/menu/cartilage2.jpg';
   static const cartilage3 = '/images/menu/cartilage3.jpg';
 
   // 烤鱼
-  static const fish1 = 'https://pic.nximg.cn/file/20230306/28054332_221304894125_2.jpg';
-  static const fish2 = 'https://pic.nximg.cn/file/20221108/23400559_141916918123_2.jpg';
-  static const fish3 = 'https://pic.nximg.cn/file/20230217/3885964_184746135120_2.jpg';
-  static const fish4 = 'https://pic.nximg.cn/file/20230306/28054332_221305894126_2.jpg';
+  static const fish1 = '/images/menu/fish1.jpg';
+  static const fish2 = '/images/menu/fish2.jpg';
+  static const fish3 = '/images/menu/fish3.jpg';
+  static const fish4 = '/images/menu/fish4.jpg';
 
   // 鱿鱼 / 海鲜
   static const squid1 = '/images/menu/squid1.png';
   static const squid2 = '/images/menu/squid2.jpg';
   static const squid3 = '/images/menu/squid3.jpg';
-  static const squid4 = 'https://pic.nximg.cn/file/20250607/35195795_153445058101_2.jpg';
+  static const squid4 = '/images/menu/squid4.jpg';
 
   // 章鱼
   static const octopus1 = '/images/menu/octopus1.jpg';
@@ -577,9 +604,9 @@ class MockMenuImg {
   static const octopus3 = '/images/menu/octopus3.jpg';
 
   // 韭菜等蔬菜串
-  static const chive1 = 'https://pic1.zhimg.com/v2-085438f38d0c5fa486828cf29abf56fc_r.jpg';
-  static const chive2 = 'https://pic3.zhimg.com/v2-79ccefea3798c869b25ccc11ac48a20a_r.jpg';
-  static const chive3 = 'https://pic2.zhimg.com/v2-d0ac1e8996c565ac77f2aef9ea14573d_r.jpg';
+  static const chive1 = '/images/menu/chive1.jpg';
+  static const chive2 = '/images/menu/chive2.jpg';
+  static const chive3 = '/images/menu/chive3.jpg';
   static const chive4 = '/images/menu/chive4.jpg';
 
   // 茄子
@@ -587,6 +614,6 @@ class MockMenuImg {
 
   // 玉米 / 烤蔬菜
   static const corn1 = '/images/menu/corn1.jpg';
-  static const corn2 = 'https://pic.nximg.cn/file/20230525/11283626_092257959106_2.jpg';
+  static const corn2 = '/images/menu/corn2.jpg';
   static const corn3 = '/images/menu/corn3.jpg';
 }

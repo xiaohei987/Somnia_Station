@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import db, specs
 from .errors import (
-    ApiError, E_DISH_SOLDOUT, E_NOT_FOUND, E_STATUS_CONFLICT, E_STORE_CLOSED, E_TABLE_DISABLED,
+    ApiError, E_DISH_SOLDOUT, E_NOT_FOUND, E_STATUS_CONFLICT, E_STORE_CLOSED, E_TABLE_DISABLED, E_PRICE_CHANGED, E_SPEC_INVALID,
 )
 from .serializers import order_dto
 from .utils import (
@@ -99,9 +99,6 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
     table = db.query_one("SELECT * FROM dining_tables WHERE id=?", (session_row["table_id"],))
     if not store or not table:
         raise ApiError(E_NOT_FOUND, "门店或桌台不存在")
-    if not table["enabled"]:
-        raise ApiError(E_TABLE_DISABLED, "该桌台已停用，请联系店员")
-
     # 幂等：同一桌台会话重复提交同一 clientOrderNo，直接返回原订单
     if client_order_no:
         existed = db.query_one(
@@ -110,9 +107,6 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
         )
         if existed:
             return order_dto(existed, with_logs=True)
-
-    if not is_store_open(store["open_time"], store["close_time"]):
-        raise ApiError(E_STORE_CLOSED, "门店当前未营业（营业时间 %s-%s）" % (store["open_time"], store["close_time"]))
 
     if not payload_items:
         raise ApiError(4000, "购物车为空，请先选择菜品")
@@ -133,38 +127,69 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
         sku_id = str(raw.get('skuId') or '')
         key = (dish_id, sku_id)
         if key in index:
+            if merged[index[key]]["confirmedPrice"] != raw.get("confirmedPrice"):
+                raise ApiError(4000, "同一规格的确认价格不一致")
             merged[index[key]]["quantity"] += quantity
             if merged[index[key]]["quantity"] > 99:
                 raise ApiError(4000, "菜品数量需在 1~99 之间")
         else:
             index[key] = len(merged)
-            merged.append({"dishId": dish_id, "skuId": sku_id, "quantity": quantity, "note": str(raw.get("note") or "")[:200]})
+            merged.append({"dishId": dish_id, "skuId": sku_id, "quantity": quantity, "note": str(raw.get("note") or "")[:200], "confirmedPrice": raw.get("confirmedPrice")})
 
-    dishes = {}
-    for item in merged:
-        row = db.query_one("SELECT * FROM dishes WHERE id=? AND store_id=?", (item["dishId"], session_row["store_id"]))
-        if not row:
-            raise ApiError(E_NOT_FOUND, "菜品不存在或已删除")
-        if row["status"] == "soldout":
-            raise ApiError(E_DISH_SOLDOUT, "菜品「%s」已售罄" % row["name"])
-        if row["status"] != "on":
-            raise ApiError(E_DISH_SOLDOUT, "菜品「%s」已下架" % row["name"])
-        dishes[item["dishId"]] = row
-        groups, available = specs.for_dish(row)
-        sku = next((s for s in available if s['skuId'] == item['skuId']), None)
-        if (groups and sku is None) or (not groups and item['skuId']):
-            raise ApiError(1005, '所选规格已调整，请重新选择', http_status=409)
-        item['price'] = sku['price'] if sku else row['price_cents']
-        item['specNames'] = sku['names'] if sku else []
-
-    total = sum(i['price'] * i["quantity"] for i in merged)
-    item_count = sum(i["quantity"] for i in merged)
     diners = max(1, min(int(diners or 1), 99))
     note = (note or "")[:200]
-    status = STATUS_PENDING_ACCEPT if store["payment_mode"] == "offline" else STATUS_PENDING_PAY
     now = now_iso()
 
     with db.write() as conn:
+        # Acquire SQLite's write reservation before reading mutable menu data,
+        # including when another backend process shares the database.
+        conn.execute("BEGIN IMMEDIATE")
+        if client_order_no:
+            existed = conn.execute(
+                "SELECT * FROM orders WHERE table_session_id=? AND client_order_no=?",
+                (session_row["id"], client_order_no),
+            ).fetchone()
+            if existed:
+                return order_dto(existed, with_logs=True)
+        table = conn.execute("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (session_row["table_id"], session_row["store_id"])).fetchone()
+        if not table:
+            raise ApiError(E_NOT_FOUND, "门店或桌台不存在")
+        if not table["enabled"]:
+            raise ApiError(E_TABLE_DISABLED, "该桌台已停用，请联系商家")
+        dishes = {}
+        for item in merged:
+            row = conn.execute("SELECT * FROM dishes WHERE id=? AND store_id=?", (item["dishId"], session_row["store_id"])).fetchone()
+            if not row:
+                raise ApiError(E_NOT_FOUND, "菜品不存在或已删除")
+            if row["status"] == "soldout":
+                raise ApiError(E_DISH_SOLDOUT, "菜品「%s」已售罄" % row["name"])
+            if row["status"] != "on":
+                raise ApiError(E_DISH_SOLDOUT, "菜品「%s」已下架" % row["name"])
+            category = conn.execute("SELECT enabled FROM categories WHERE id=? AND store_id=?", (row['category_id'], session_row['store_id'])).fetchone()
+            if category is not None and not category['enabled']:
+                raise ApiError(E_DISH_SOLDOUT, "菜品「%s」所在分类已停用" % row['name'])
+            dishes[item["dishId"]] = row
+            groups, available = specs.for_dish(row)
+            sku = next((s for s in available if s['skuId'] == item['skuId']), None)
+            if (groups and sku is None) or (not groups and item['skuId']):
+                raise ApiError(E_SPEC_INVALID, '所选规格已调整，请重新选择')
+            item['price'] = sku['price'] if sku else row['price_cents']
+            item['specNames'] = sku['names'] if sku else []
+            if item['confirmedPrice'] != item['price']:
+                raise ApiError(E_PRICE_CHANGED, '菜品「%s」价格已变化，请重新确认' % row['name'],
+                               {'dishId': item['dishId'], 'skuId': item['skuId'] or None,
+                                'confirmedPrice': item['confirmedPrice'], 'currentPrice': item['price']})
+
+        total = sum(i['price'] * i["quantity"] for i in merged)
+        item_count = sum(i["quantity"] for i in merged)
+        # Serialize the final status check with merchant updates and order insertion.
+        current_store = conn.execute("SELECT is_open, payment_mode FROM stores WHERE id=?", (session_row["store_id"],)).fetchone()
+        if not current_store or not current_store["is_open"]:
+            raise ApiError(E_STORE_CLOSED, "门店未营业")
+        mode = current_store["payment_mode"]
+        # Takeaway continues to use the existing offline flow in table-checkout mode.
+        origin = 'vmq' if mode == 'vmq' and dining_type == 'dine_in' else 'legacy'
+        status = STATUS_PENDING_PAY if mode == 'online' else STATUS_PENDING_ACCEPT
         order_id = short_id("o", 10)
         no = _next_order_no(conn, session_row["store_id"])
         pickup_no = None
@@ -176,10 +201,10 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
             pickup_no = "P-%d" % seq
         conn.execute(
             "INSERT INTO orders (id, no, store_id, table_id, table_session_id, status, diners, note, total_cents,"
-            " item_count, reject_reason, client_order_no, created_at, paid_at, updated_at, dining_type, pickup_no)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,'',?,?,NULL,?,?,?)",
+            " item_count, reject_reason, client_order_no, created_at, paid_at, updated_at, dining_type, pickup_no, payment_origin)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,'',?,?,NULL,?,?,?,?)",
             (order_id, no, session_row["store_id"], session_row["table_id"], session_row["id"], status,
-             diners, note, total, item_count, client_order_no, now, now, dining_type, pickup_no),
+             diners, note, total, item_count, client_order_no, now, now, dining_type, pickup_no, origin),
         )
         for item in merged:
             dish = dishes[item["dishId"]]
@@ -196,7 +221,7 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
             )
         _log(conn, order_id, "", status, "customer")
         if dining_type == "dine_in":
-            conn.execute("UPDATE dining_tables SET status='dining', updated_at=? WHERE id=?", (now, table["id"]))
+            conn.execute("UPDATE dining_tables SET status='dining', current_diners=?, updated_at=? WHERE id=?", (diners, now, table["id"]))
         conn.execute(
             "INSERT INTO events (store_id, type, order_id, payload_json, created_at) VALUES (?,?,?,?,?)",
             (session_row["store_id"], "order.created", order_id,
@@ -215,24 +240,24 @@ def create_order(session_row, payload_items: List[Dict[str, Any]], diners: int, 
 # ---------------- 状态迁移 ----------------
 def transition_order(order_id: str, action: str, operator: str, reason: str = "",
                      store_id: Optional[str] = None) -> Dict[str, Any]:
-    order = db.query_one("SELECT * FROM orders WHERE id=?", (order_id,))
-    if not order:
-        raise ApiError(E_NOT_FOUND, "订单不存在")
-    if store_id and order["store_id"] != store_id:
-        raise ApiError(E_NOT_FOUND, "订单不存在")
-
-    allowed, target = TRANSITIONS[action]
-    if order["status"] not in allowed:
-        raise ApiError(E_STATUS_CONFLICT,
-                       "当前订单状态（%s）不支持该操作" % order["status"])
-
     now = now_iso()
     with db.write() as conn:
+        order = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not order or (store_id and order["store_id"] != store_id):
+            raise ApiError(E_NOT_FOUND, "订单不存在")
+        allowed, target = TRANSITIONS[action]
+        if order["status"] not in allowed:
+            raise ApiError(E_STATUS_CONFLICT, "当前订单状态（%s）不支持该操作" % order["status"])
+        if action in ('reject', 'cancel', 'pay') and conn.execute(
+            "SELECT 1 FROM checkout_orders WHERE order_id=? AND locked=1", (order_id,)
+        ).fetchone():
+            raise ApiError(E_STATUS_CONFLICT, "订单正在结算，请先核对并安全关闭结算")
         sets = {"status": target, "updated_at": now}
         if action == "accept":
             sets["accepted_at"] = now
             sets["accepted_by"] = operator
-            sets["paid_at"] = order["paid_at"] or now   # 线下收款：接单即视为确认收款（M-Q3 口径）
+            if order['payment_origin'] != 'vmq':
+                sets["paid_at"] = order["paid_at"] or now
         elif action == "pay":
             sets["paid_at"] = now
         elif action in ("reject", "cancel"):
@@ -271,6 +296,54 @@ def sweep_pending_pay(store_id: str, minutes: int = 15) -> int:
         except ApiError:
             pass
     return len(rows)
+
+
+RELEASE_CANCEL_REASON = "释放桌台，未完结订单自动清除"
+
+
+def release_table_orders(store_id: str, table_id: str, operator: str) -> Dict[str, int]:
+    """桌台释放（结账离店）时的订单清理（2026-11-12 需求）：
+
+    1. 未完结订单清除为 0：本桌未收款的进行中堂食订单（pending_pay / pending_accept /
+       cooking，与 F-M005「未完结 = 该桌未收款堂食单」口径一致）批量置为已取消；
+       正被活跃结算快照锁定的订单跳过，交由结算流程处理，避免破坏待收款结算单。
+    2. 顾客端订单页清空不留记录：本桌全部订单（含历史与打包单）打上
+       customer_cleared_at 标记，顾客 GET /orders 过滤后返回空列表；
+       商家端订单记录、收款与统计口径不变。
+
+    返回 {"cancelled": 自动取消数, "cleared": 顾客端清除数}。
+    """
+    now = now_iso()
+    with db.write() as conn:
+        table = conn.execute("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, store_id)).fetchone()
+        table_name = table["name"] if table else ""
+        rows = conn.execute(
+            "SELECT o.id, o.no, o.status FROM orders o WHERE o.table_id=? AND o.store_id=?"
+            " AND o.dining_type='dine_in' AND o.paid_at IS NULL"
+            " AND o.status IN (?,?,?)"
+            " AND NOT EXISTS (SELECT 1 FROM checkout_orders co WHERE co.order_id=o.id AND co.locked=1)",
+            (table_id, store_id, STATUS_PENDING_PAY, STATUS_PENDING_ACCEPT, STATUS_COOKING),
+        ).fetchall()
+        cancelled = 0
+        for row in rows:
+            conn.execute(
+                "UPDATE orders SET status=?, cancelled_at=?, reject_reason=?, updated_at=? WHERE id=?",
+                (STATUS_CANCELLED, now, RELEASE_CANCEL_REASON, now, row["id"]),
+            )
+            _log(conn, row["id"], row["status"], STATUS_CANCELLED, operator, RELEASE_CANCEL_REASON)
+            payload = {"orderId": row["id"], "no": row["no"], "from": row["status"],
+                       "to": STATUS_CANCELLED, "tableName": table_name, "reason": RELEASE_CANCEL_REASON}
+            conn.execute(
+                "INSERT INTO events (store_id, type, order_id, payload_json, created_at) VALUES (?,?,?,?,?)",
+                (store_id, "order.status", row["id"], json.dumps(payload, ensure_ascii=False), now),
+            )
+            cancelled += 1
+        cur = conn.execute(
+            "UPDATE orders SET customer_cleared_at=? WHERE table_id=? AND customer_cleared_at IS NULL",
+            (now, table_id),
+        )
+        cleared = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+    return {"cancelled": cancelled, "cleared": cleared}
 
 
 # ---------------- 统计 ----------------
@@ -323,10 +396,14 @@ def stats_top_dishes(store_id: str, range_key: str = "today", limit: int = 10) -
         start, _ = day_range_utc(start_day)
         _, end = day_range_utc(end_day)
     rows = db.query_all(
-        "SELECT i.dish_id AS dishId, i.name AS name, SUM(i.quantity) AS qty, SUM(i.subtotal_cents) AS amount"
+        "WITH ranked AS ("
+        " SELECT i.dish_id AS dishId, i.name, i.quantity, i.subtotal_cents,"
+        " ROW_NUMBER() OVER (PARTITION BY i.dish_id ORDER BY o.created_at DESC, o.id DESC, i.id DESC) AS rn"
         " FROM order_items i JOIN orders o ON o.id = i.order_id"
         " WHERE o.store_id=? AND o.status!='cancelled' AND o.created_at>=? AND o.created_at<?"
-        " GROUP BY i.dish_id, i.name ORDER BY qty DESC LIMIT ?",
+        ") SELECT dishId, MAX(CASE WHEN rn=1 THEN name END) AS name,"
+        " SUM(quantity) AS qty, SUM(subtotal_cents) AS amount FROM ranked"
+        " GROUP BY dishId ORDER BY qty DESC, dishId ASC LIMIT ?",
         (store_id, start, end, limit),
     )
     return {"range": range_key, "list": [

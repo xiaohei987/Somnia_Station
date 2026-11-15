@@ -28,14 +28,16 @@ def _own_order(order_id: str, session):
 def create_order(body: OrderCreate, session=Depends(require_table_session)):
     if not body.items:
         raise ApiError(E_PARAM, "购物车为空，请先选择菜品")
-    items = [{"dishId": i.dishId, "skuId": i.skuId, "quantity": i.quantity, "note": i.note} for i in body.items]
+    items = [{"dishId": i.dishId, "skuId": i.skuId, "quantity": i.quantity, "note": i.note, "confirmedPrice": i.confirmedPrice} for i in body.items]
     order = domain.create_order(session, items, body.diners, body.note or "", body.clientOrderNo or "", body.diningType)
     return ok(order)
 
 
 @router.get("/orders", summary="本桌当前会话的订单列表")
 def list_my_orders(status: Optional[str] = Query(default=None), session=Depends(require_table_session)):
-    sql = "SELECT * FROM orders WHERE table_session_id=?"
+    # 2026-11-12：桌台释放或结算确认到账时订单会打上 customer_cleared_at 清空标记，
+    # 顾客端订单页只返回未清除订单——清除后页面为空、不留记录（商家端记录不变）。
+    sql = "SELECT * FROM orders WHERE table_session_id=? AND customer_cleared_at IS NULL"
     params = [session["id"]]
     if status:
         sql += " AND status=?"

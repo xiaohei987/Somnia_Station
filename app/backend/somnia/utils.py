@@ -56,6 +56,15 @@ def day_range_utc(day: str):
     return iso(start_local.astimezone(timezone.utc)), iso(end_local.astimezone(timezone.utc))
 
 
+def recent_days_start_utc(days: int = 2) -> str:
+    """近 N 个本地自然日（含今天）的共同起点：前 N-1 天 00:00 本地时间的 UTC 表示。
+
+    复用 day_range_utc 切日，口径与营业统计一致；用于订单列表/角标「近两天」过滤。
+    """
+    start_local = local_now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
+    return day_range_utc(start_local.strftime("%Y-%m-%d"))[0]
+
+
 _RAND = random.SystemRandom()
 _ALPHABET = string.ascii_lowercase + string.digits
 

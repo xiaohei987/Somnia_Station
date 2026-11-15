@@ -116,7 +116,9 @@ class CartPanel extends ConsumerWidget {
                                     const SizedBox(height: 2),
                                     Text(
                                       line.soldOut
-                                          ? '${formatFen(line.unitPrice)} · 已售罄'
+                                          ? '${formatFen(line.unitPrice)} · 不可售或规格失效，请移除重选'
+                                          : line.pendingPrice != null
+                                              ? '原价 ${formatFen(line.unitPrice)} → 新价 ${formatFen(line.pendingPrice!)}'
                                           : formatFen(line.unitPrice),
                                       style: TextStyle(
                                         fontSize: 12,
@@ -125,12 +127,18 @@ class CartPanel extends ConsumerWidget {
                                             : AppColors.textTertiary,
                                       ),
                                     ),
+                                    if (line.pendingPrice != null && !line.soldOut)
+                                      TextButton(
+                                        onPressed: () => controller.confirmPrice(line.key),
+                                        child: const Text('确认新价格'),
+                                      ),
                                   ],
                                 ),
                               ),
                               QtyStepper(
                                 quantity: line.quantity,
-                                incrementDisabled: line.soldOut || line.quantity >= 99,
+                                incrementDisabled: line.soldOut || line.pendingPrice != null || line.quantity >= 99,
+                                semanticSubject: line.dishName,
                                 onIncrement: () => controller.increment(line.key),
                                 onDecrement: () => controller.decrement(line.key),
                               ),

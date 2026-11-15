@@ -12,13 +12,19 @@ import '../mock/mock_adapter.dart';
 class ApiEnvelope {
   ApiEnvelope._();
 
+  /// 非信封响应的客户端标记码：响应不是 `{code, message, data}` 结构
+  /// （如后端未升级返回 FastAPI 默认 `{"detail": ...}`、网关错误页 JSON）。
+  /// 区别于服务端业务码 5000，调用方可据此判断「请求没到业务层」。
+  static const int nonEnvelopeCode = 5001;
+
   /// 校验信封并返回 `data`；业务失败抛 [AppApiException]。
   static dynamic unwrap(Response response) {
     final body = response.data;
-    if (body is! Map) {
-      throw AppApiException(code: 5000, message: '响应格式错误');
+    if (body is! Map || body['code'] is! num) {
+      throw AppApiException(
+          code: nonEnvelopeCode, message: '服务响应异常，请稍后重试');
     }
-    final code = (body['code'] as num?)?.toInt() ?? 5000;
+    final code = (body['code'] as num).toInt();
     if (code == 0) return body['data'];
     throw AppApiException(
       code: code,

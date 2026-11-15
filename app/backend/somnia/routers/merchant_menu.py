@@ -1,19 +1,30 @@
-"""商家端菜品与分类管理（店员可维护菜品状态；分类写操作限店长）。"""
+"""商家端菜品与分类管理（统一商家账号，登录即可操作）。"""
 from __future__ import annotations
 
-from typing import Optional
+from typing import List, Optional
 import json
 
 from fastapi import APIRouter, Depends, Query
 
 from .. import db, specs
-from ..deps import require_manager, require_merchant
+from ..deps import require_merchant
 from ..errors import ApiError, E_NOT_FOUND, E_PARAM, ok
-from ..schemas import CategoryCreate, CategoryUpdate, DishCreate, DishStatus, DishUpdate
+from ..schemas import CategoryCreate, CategoryUpdate, DishBatchDelete, DishBatchStatus, DishCreate, DishStatus, DishUpdate
 from ..serializers import category_dto, dish_dto
 from ..utils import now_iso, short_id
 
 router = APIRouter()
+
+
+def _dedup_ids(ids: List[str]) -> List[str]:
+    """去重并剔除空值，保留首次出现顺序。"""
+    seen, result = set(), []
+    for value in ids:
+        value = (value or "").strip()
+        if value and value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result
 
 
 # ---------------- 菜品 ----------------
@@ -114,12 +125,51 @@ def patch_dish_status(dish_id: str, body: DishStatus, staff=Depends(require_merc
 
 
 @router.delete("/merchant/dishes/{dish_id}", summary="删除菜品")
-def delete_dish(dish_id: str, staff=Depends(require_manager)):
+def delete_dish(dish_id: str, staff=Depends(require_merchant)):
     dish = db.query_one("SELECT * FROM dishes WHERE id=? AND store_id=?", (dish_id, staff["store_id"]))
     if not dish:
         raise ApiError(E_NOT_FOUND, "菜品不存在")
     db.execute("DELETE FROM dishes WHERE id=?", (dish_id,))
     return ok({"deleted": dish_id})
+
+
+@router.post("/merchant/dishes/batch-delete", summary="批量删除菜品")
+def batch_delete_dishes(body: DishBatchDelete, staff=Depends(require_merchant)):
+    ids = _dedup_ids(body.ids)
+    if not ids:
+        raise ApiError(E_PARAM, "ids 不能为空")
+    placeholders = ",".join("?" for _ in ids)
+    rows = db.query_all("SELECT id FROM dishes WHERE store_id=? AND id IN (%s)" % placeholders,
+                        [staff["store_id"]] + ids)
+    existing = {row["id"] for row in rows}
+    for dish_id in ids:
+        if dish_id in existing:
+            # 硬删除；历史订单明细为快照，不受影响
+            db.execute("DELETE FROM dishes WHERE id=? AND store_id=?", (dish_id, staff["store_id"]))
+    return ok({
+        "deleted": [dish_id for dish_id in ids if dish_id in existing],
+        # 不属于本门店或不存在的 id 统一计为缺失，不区分二者以防探测
+        "missing": [dish_id for dish_id in ids if dish_id not in existing],
+    })
+
+
+@router.patch("/merchant/dishes/batch-status", summary="批量上架 / 下架 / 售罄")
+def batch_patch_dish_status(body: DishBatchStatus, staff=Depends(require_merchant)):
+    ids = _dedup_ids(body.ids)
+    if not ids:
+        raise ApiError(E_PARAM, "ids 不能为空")
+    placeholders = ",".join("?" for _ in ids)
+    rows = db.query_all("SELECT id FROM dishes WHERE store_id=? AND id IN (%s)" % placeholders,
+                        [staff["store_id"]] + ids)
+    existing = [row["id"] for row in rows]
+    if existing:
+        marks = ",".join("?" for _ in existing)
+        db.execute("UPDATE dishes SET status=?, updated_at=? WHERE id IN (%s)" % marks,
+                   [body.status, now_iso()] + existing)
+    return ok({
+        "updated": len(existing),
+        "missing": [dish_id for dish_id in ids if dish_id not in set(existing)],
+    })
 
 
 # ---------------- 分类 ----------------
@@ -135,8 +185,8 @@ def list_categories(staff=Depends(require_merchant)):
     return ok({"list": result, "total": len(result)})
 
 
-@router.post("/merchant/categories", summary="新增分类（店长）")
-def create_category(body: CategoryCreate, staff=Depends(require_manager)):
+@router.post("/merchant/categories", summary="新增分类")
+def create_category(body: CategoryCreate, staff=Depends(require_merchant)):
     now = now_iso()
     category_id = short_id("c", 5)
     db.execute(
@@ -146,8 +196,8 @@ def create_category(body: CategoryCreate, staff=Depends(require_manager)):
     return ok(category_dto(db.query_one("SELECT * FROM categories WHERE id=?", (category_id,))))
 
 
-@router.put("/merchant/categories/{category_id}", summary="编辑分类（店长）")
-def update_category(category_id: str, body: CategoryUpdate, staff=Depends(require_manager)):
+@router.put("/merchant/categories/{category_id}", summary="编辑分类")
+def update_category(category_id: str, body: CategoryUpdate, staff=Depends(require_merchant)):
     category = db.query_one("SELECT * FROM categories WHERE id=? AND store_id=?", (category_id, staff["store_id"]))
     if not category:
         raise ApiError(E_NOT_FOUND, "分类不存在")
@@ -166,8 +216,8 @@ def update_category(category_id: str, body: CategoryUpdate, staff=Depends(requir
     return ok(category_dto(db.query_one("SELECT * FROM categories WHERE id=?", (category_id,))))
 
 
-@router.delete("/merchant/categories/{category_id}", summary="删除分类（店长，分类下菜品转下架）")
-def delete_category(category_id: str, staff=Depends(require_manager)):
+@router.delete("/merchant/categories/{category_id}", summary="删除分类（分类下菜品转下架）")
+def delete_category(category_id: str, staff=Depends(require_merchant)):
     category = db.query_one("SELECT * FROM categories WHERE id=? AND store_id=?", (category_id, staff["store_id"]))
     if not category:
         raise ApiError(E_NOT_FOUND, "分类不存在")

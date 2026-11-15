@@ -35,6 +35,63 @@ Future<ProviderContainer> _container() async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('刷新菜单后价格须确认，删除的菜品保留但不可售', () async {
+    final c = await _container();
+    final controller = c.read(cartProvider('t1').notifier);
+    controller.add(_dish('d1', price: 1000), null);
+    final changed = _dish('d1', price: 1200);
+    controller.syncWithMenu(MenuData(categories: const [], dishById: {'d1': changed}));
+    var line = c.read(cartProvider('t1')).lines.single;
+    expect(line.unitPrice, 1000);
+    expect(line.pendingPrice, 1200);
+    controller.increment(line.key);
+    expect(c.read(cartProvider('t1')).lines.single.quantity, 1);
+    controller.confirmPrice(line.key);
+    line = c.read(cartProvider('t1')).lines.single;
+    expect(line.unitPrice, 1200);
+    expect(line.pendingPrice, isNull);
+    controller.syncWithMenu(const MenuData(categories: [], dishById: {}));
+    expect(c.read(cartProvider('t1')).lines.single.soldOut, isTrue);
+  });
+
+  test('改价导致 SKU 编号更新时按选项匹配并确认新价', () async {
+    final c = await _container();
+    final controller = c.read(cartProvider('t1').notifier);
+    final original = Dish(id: 'd1', name: '菜品', price: 1000, image: '', description: '', monthlySales: 1, status: 'on',
+      specs: const [SpecGroup(groupId: 'g', name: '辣度', required: true, options: [SpecOption(id: 'hot', name: '辣', priceDelta: 0)])],
+      skus: const [Sku(skuId: 'old', optionIds: ['hot'], price: 1000)]);
+    controller.add(original, const Sku(skuId: 'old', optionIds: ['hot'], price: 1000));
+    final updated = Dish(id: 'd1', name: '菜品', price: 1200, image: '', description: '', monthlySales: 1, status: 'on',
+      specs: const [SpecGroup(groupId: 'g', name: '辣度', required: true, options: [SpecOption(id: 'hot', name: '辣', priceDelta: 0)])],
+      skus: const [Sku(skuId: 'new', optionIds: ['hot'], price: 1200)]);
+    controller.syncWithMenu(MenuData(categories: const [], dishById: {'d1': updated}));
+    var line = c.read(cartProvider('t1')).lines.single;
+    expect(line.soldOut, isFalse);
+    expect(line.pendingPrice, 1200);
+    expect(line.pendingSkuId, 'new');
+    controller.confirmPrice(line.key);
+    line = c.read(cartProvider('t1')).lines.single;
+    expect(line.skuId, 'new');
+    expect(line.unitPrice, 1200);
+  });
+
+  test('规格选项失效时保留购物车行并禁止增加', () async {
+    final c = await _container();
+    final controller = c.read(cartProvider('t1').notifier);
+    final original = Dish(id: 'd1', name: '菜品', price: 1000, image: '', description: '', monthlySales: 1, status: 'on',
+      specs: const [SpecGroup(groupId: 'g', name: '辣度', required: true, options: [SpecOption(id: 'hot', name: '辣', priceDelta: 0)])],
+      skus: const [Sku(skuId: 'old', optionIds: ['hot'], price: 1000)]);
+    controller.add(original, original.skus!.single);
+    final updated = Dish(id: 'd1', name: '菜品', price: 1000, image: '', description: '', monthlySales: 1, status: 'on',
+      specs: const [SpecGroup(groupId: 'g', name: '辣度', required: true, options: [SpecOption(id: 'mild', name: '微辣', priceDelta: 0)])],
+      skus: const [Sku(skuId: 'new', optionIds: ['mild'], price: 1000)]);
+    controller.syncWithMenu(MenuData(categories: const [], dishById: {'d1': updated}));
+    final line = c.read(cartProvider('t1')).lines.single;
+    expect(line.soldOut, isTrue);
+    controller.increment(line.key);
+    expect(c.read(cartProvider('t1')).lines.single.quantity, 1);
+  });
+
   test('加购合并：同菜品同 sku 累加，不同 sku 分行（F-W006 / F-W014）', () async {
     final c = await _container();
     final dish = Dish(

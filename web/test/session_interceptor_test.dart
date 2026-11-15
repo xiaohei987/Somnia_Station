@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -35,6 +36,37 @@ class CountingAdapter implements HttpClientAdapter {
       jsonEncode(body),
       statusFor?.call(body) ?? 200,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class DeferredAdapter implements HttpClientAdapter {
+  final pending = <Completer<ResponseBody>>[];
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) {
+    final completer = Completer<ResponseBody>();
+    pending.add(completer);
+    return completer.future;
+  }
+  @override
+  void close({bool force = false}) {}
+}
+
+/// 模拟连接层失败（断网 / 超时），未产生任何 HTTP 响应。
+class FailingAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    throw DioException(
+      requestOptions: options,
+      type: DioExceptionType.connectionError,
+      error: Exception('连接失败'),
     );
   }
 
@@ -85,6 +117,65 @@ void main() {
     final manager = SessionManager(store, _testConfig, dio: sessionDio);
     return (manager, store);
   }
+
+  test('恢复会话时刷新门店状态并保留 token', () async {
+    var open = false;
+    final adapter = CountingAdapter((_) => {
+      'code': 0, 'message': 'ok', 'data': {
+        'table': {'id': 't03', 'name': '3号桌'},
+        'store': {'name': 'XX 饭店', 'announcement': '', 'open': open},
+      },
+    });
+    final (manager, store) = await makeManager(cachedToken: 'tt_old', sessionAdapter: adapter);
+    expect((await manager.ensure('t1')).storeOpen, isFalse);
+    open = true;
+    final refreshed = await manager.ensure('t1');
+    expect(refreshed.storeOpen, isTrue);
+    expect(refreshed.tableToken, 'tt_old');
+    expect(store.readSession('t1')!.storeOpen, isTrue);
+  });
+
+  test('切桌再切回时迟到的旧会话响应不能覆盖最新桌名', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = LocalStore(await SharedPreferences.getInstance());
+    for (final code in ['t1', 't2']) {
+      await store.writeSession(TableSession(tableToken:'token-$code', tableCode:code, tableId:code,
+          tableName:'旧桌名', storeName:'门店', storeAnnouncement:'', storeOpen:true));
+    }
+    final adapter = DeferredAdapter();
+    final manager = SessionManager(store, _testConfig, dio: Dio()..httpClientAdapter = adapter);
+    final first = manager.ensure('t1');
+    final second = manager.ensure('t2');
+    final third = manager.ensure('t1');
+    while (adapter.pending.length < 3) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    ResponseBody context(String name) => ResponseBody.fromString(jsonEncode({
+      'code':0, 'message':'ok', 'data': {
+        'table': {'id':'t1', 'name':name},
+        'store': {'name':'门店', 'announcement':'', 'open':true},
+      },
+    }), 200, headers: {Headers.contentTypeHeader:[Headers.jsonContentType]});
+    adapter.pending[2].complete(context('新桌名'));
+    await third;
+    adapter.pending[1].complete(context('其他桌'));
+    await second;
+    adapter.pending[0].complete(context('过期桌名'));
+    await first;
+    expect(manager.current!.tableName, '新桌名');
+    expect(store.readSession('t1')!.tableName, '新桌名');
+  });
+
+  test('桌台切换后旧页面请求不能使用新桌台凭据', () async {
+    final (manager, _) = await makeManager(
+      cachedToken: 'tt_old', sessionAdapter: CountingAdapter((_) => sessionEnvelope('tt_old')));
+    await manager.ensure('t1');
+    final adapter = CountingAdapter((_) => {'code': 0, 'message': 'ok', 'data': {}});
+    final dio = Dio()..httpClientAdapter = adapter;
+    dio.interceptors.add(AuthInterceptor(sessionManager: manager, dio: dio));
+    await expectLater(dio.get<dynamic>('/api/v1/menu', options: Options(extra: {'tableCode': 'other'})), throwsA(isA<DioException>()));
+    expect(adapter.requests, 0);
+  });
 
   test('401x → 自动重建会话并重放原请求恰一次（ADR-0003 D3）', () async {
     final (manager, store) =
@@ -158,5 +249,72 @@ void main() {
       expect(describeError(error), '菜品已售罄');
     }
     expect(adapter.requests, 2);
+  });
+
+  test('ApiEnvelope：非信封响应标记 5001，业务错误缺 message 兜底「请求失败」', () {
+    final options = RequestOptions(path: '/x');
+    // FastAPI 默认错误体 / 网关错误页：无 code 字段 → 非信封哨兵码。
+    final notEnvelope = Response(
+        requestOptions: options, data: {'detail': 'Not Found'}, statusCode: 404);
+    expect(
+        () => ApiEnvelope.unwrap(notEnvelope),
+        throwsA(isA<AppApiException>()
+            .having((e) => e.code, 'code', ApiEnvelope.nonEnvelopeCode)));
+
+    // 正常信封但缺 message：仍是业务错误，兜底文案不变。
+    final noMessage = Response(
+        requestOptions: options, data: {'code': 1006, 'data': null}, statusCode: 409);
+    expect(
+        () => ApiEnvelope.unwrap(noMessage),
+        throwsA(isA<AppApiException>()
+            .having((e) => e.code, 'code', 1006)
+            .having((e) => e.message, 'message', '请求失败')));
+  });
+
+  test('刷新接口返回非信封响应（如后端进程未升级 404）→ 回退缓存会话', () async {
+    final (manager, store) = await makeManager(
+      cachedToken: 'tt_old',
+      sessionAdapter: CountingAdapter((_) => {'detail': 'Not Found'},
+          statusFor: (_) => 404),
+    );
+    final session = await manager.ensure('t1');
+    expect(session.tableToken, 'tt_old');
+    expect(session.tableCode, 't1');
+    expect(manager.current!.tableCode, 't1');
+    expect(store.readSession('t1')!.tableToken, 'tt_old'); // 缓存未被破坏
+  });
+
+  test('刷新网络失败 → 回退缓存会话', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = LocalStore(await SharedPreferences.getInstance());
+    await store.writeSession(TableSession(
+      tableToken: 'tt_old',
+      tableCode: 't1',
+      tableId: 't03',
+      tableName: '3号桌',
+      storeName: 'XX 饭店',
+      storeAnnouncement: '',
+      storeOpen: true,
+    ));
+    final sessionDio = Dio()..httpClientAdapter = FailingAdapter();
+    final manager = SessionManager(store, _testConfig, dio: sessionDio);
+    final session = await manager.ensure('t1');
+    expect(session.tableToken, 'tt_old');
+    expect(session.storeOpen, isTrue);
+  });
+
+  test('刷新返回业务错误（桌台停用）→ 仍向上抛出，不静默回退', () async {
+    final (manager, _) = await makeManager(
+      cachedToken: 'tt_old',
+      sessionAdapter: CountingAdapter(
+          (_) => {'code': 1003, 'message': '该桌台已停用，请联系商家', 'data': null},
+          statusFor: (_) => 409),
+    );
+    await expectLater(
+      manager.ensure('t1'),
+      throwsA(isA<AppApiException>()
+          .having((e) => e.code, 'code', 1003)
+          .having((e) => e.message, 'message', '该桌台已停用，请联系商家')),
+    );
   });
 }

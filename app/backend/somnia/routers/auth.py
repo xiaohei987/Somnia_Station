@@ -22,7 +22,7 @@ def create_session(body: SessionCreate, request: Request):
     if not table:
         raise ApiError(E_TABLE_INVALID, "桌台码无效，请重新扫描桌上的二维码")
     if not table["enabled"]:
-        raise ApiError(E_TABLE_DISABLED, "该桌台已停用，请联系店员")
+        raise ApiError(E_TABLE_DISABLED, "该桌台已停用，请联系商家")
     store = db.query_one("SELECT * FROM stores WHERE id=?", (table["store_id"],))
     if not store:
         raise ApiError(E_NOT_FOUND, "门店不存在")
@@ -48,7 +48,7 @@ def merchant_login(body: MerchantLogin):
     if not staff or not security.verify_password(body.password, staff["password_hash"]):
         raise ApiError(E_AUTH, "账号或密码错误")
     if not staff["active"]:
-        raise ApiError(E_AUTH, "账号已停用，请联系店长")
+        raise ApiError(E_AUTH, "账号已停用")
     result = security.create_merchant_session(staff)
     result["user"] = staff_dto(staff)
     return ok(result)

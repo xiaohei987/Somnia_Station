@@ -221,13 +221,18 @@ class _RightControl extends StatelessWidget {
         key: ValueKey('add_${dish.id}'),
         behavior: HitTestBehavior.opaque,
         onTap: soldout ? null : onAdd,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: PressScale(
-            child: StepRoundButton(
-              icon: Icons.add,
-              filled: true,
-              enabled: !soldout,
+        // Semantics(button) 暴露点按到 semantics DOM（ADR-0004 D7，屏幕阅读器可用）。
+        child: Semantics(
+          button: true,
+          label: '加购${dish.name}',
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: PressScale(
+              child: StepRoundButton(
+                icon: Icons.add,
+                filled: true,
+                enabled: !soldout,
+              ),
             ),
           ),
         ),
@@ -242,11 +247,15 @@ class _RightControl extends StatelessWidget {
             key: ValueKey('dec_${dish.id}'),
             behavior: HitTestBehavior.opaque,
             onTap: onDecrement,
-            child: const Padding(
-              padding: EdgeInsets.all(8),
-              child: PressScale(
-                child: StepRoundButton(
-                    icon: Icons.remove, filled: false, enabled: true),
+            child: Semantics(
+              button: true,
+              label: '减少${dish.name}数量',
+              child: const Padding(
+                padding: EdgeInsets.all(8),
+                child: PressScale(
+                  child: StepRoundButton(
+                      icon: Icons.remove, filled: false, enabled: true),
+                ),
               ),
             ),
           ),
@@ -265,13 +274,17 @@ class _RightControl extends StatelessWidget {
             key: ValueKey('inc_${dish.id}'),
             behavior: HitTestBehavior.opaque,
             onTap: canIncrement ? onIncrement : null,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: PressScale(
-                child: StepRoundButton(
-                  icon: Icons.add,
-                  filled: true,
-                  enabled: canIncrement,
+            child: Semantics(
+              button: true,
+              label: '增加${dish.name}数量',
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: PressScale(
+                  child: StepRoundButton(
+                    icon: Icons.add,
+                    filled: true,
+                    enabled: canIncrement,
+                  ),
                 ),
               ),
             ),

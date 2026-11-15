@@ -46,10 +46,11 @@ class AsyncView<T> extends StatelessWidget {
 
 /// 页面级错误态 + 重试按钮（F-W012）。
 class ErrorRetryView extends StatelessWidget {
-  const ErrorRetryView({super.key, required this.error, required this.onRetry});
+  const ErrorRetryView({super.key, required this.error, required this.onRetry, this.title});
 
   final Object error;
   final VoidCallback onRetry;
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +71,11 @@ class ErrorRetryView extends StatelessWidget {
                   size: 36, color: AppColors.danger),
             ),
             const SizedBox(height: 16),
+            if (title != null) ...[
+              Text(title!, textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+            ],
             Text(
               describeError(error),
               textAlign: TextAlign.center,

@@ -149,6 +149,8 @@ def main():
                      items=[{'name': '测试菜', 'quantity': 1, 'price': 600, 'subtotal': 600}]),
             ]
 
+            saved_store = []
+
             def api(route):
                 req = route.request
                 parsed = urlparse(req.url)
@@ -160,7 +162,11 @@ def main():
                 elif path == '/auth/merchant/me':
                     data = {'user': {'role': 'manager', 'displayName': '店长'}}
                 elif path == '/merchant/store':
-                    data = {'name': '验收门店'}
+                    if req.method == 'PUT':
+                        data = req.post_data_json
+                        saved_store.append(data)
+                    else:
+                        data = {'name': '验收门店'}
                 elif path == '/merchant/tables':
                     data = {'list': [{'id': 't1', 'name': 'A1', 'status': 'free', 'enabled': True,
                                       'seats': 4, 'openOrderCount': 0, 'tableCode': 'A1'}]}
@@ -168,6 +174,8 @@ def main():
                     data = {'list': [], 'total': 0}
                 elif path == '/merchant/orders/summary':
                     data = {'pending_accept': 1, 'pendingTotal': 1, 'cooking': 1, 'completed': 1, 'cancelled': 1}
+                elif path == '/merchant/orders/pending-snapshot':
+                    data = {'orderIds': [o['orderId'] for o in orders if o['status'] == 'pending_accept']}
                 elif path == '/merchant/orders/events':
                     data = {'cursor': 1, 'events': [], 'firstPoll': True}
                 elif path == '/merchant/orders':
@@ -222,6 +230,24 @@ def main():
                 page.locator('#password').fill('manager123')
                 page.locator('#doLogin').click()
                 page.locator('#logoutBtn').wait_for(timeout=10000)
+
+                # 设置页保留字段和保存语义，窄屏不横向溢出。
+                page.locator('[data-view="settings"]').click()
+                page.locator('#storeName').wait_for()
+                assert page.locator('.settings-card').count() == 5
+                assert page.locator('#muteAlerts').get_attribute('aria-pressed') == 'false'
+                for width in (320, 375, 768):
+                    page.set_viewport_size({'width': width, 'height': 720})
+                    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1')
+                page.locator('#storeName').fill('测试门店')
+                assert page.locator('#storePay').count() == 0
+                assert page.locator('#vmqWxImage, #vmqAliImage').count() == 2
+                page.locator('#saveStore').click()
+                page.wait_for_function("document.querySelector('#saveStore') && !document.querySelector('#saveStore').disabled")
+                assert saved_store and saved_store[-1]['name'] == '测试门店'
+                assert 'paymentMode' not in saved_store[-1]
+                page.set_viewport_size({'width': 375, 'height': 720})
+                page.locator('[data-view="orders"]').click()
 
                 # ---- 设计令牌与导航 ----
                 assert page.evaluate("getComputedStyle(document.body).backgroundColor") == 'rgb(247, 245, 242)'

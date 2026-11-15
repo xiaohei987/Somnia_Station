@@ -16,6 +16,7 @@ import 'package:somnia_station_web/features/menu/menu_models.dart';
 import 'package:somnia_station_web/features/order/order_models.dart';
 import 'package:somnia_station_web/features/order/order_repository.dart';
 import 'package:somnia_station_web/features/order/submit_controller.dart';
+import 'package:somnia_station_web/features/session/session_models.dart';
 
 /// 提交订单验收（F-W008：成功清空购物车跳转 / 失败保留与原因提示 /
 /// loading 防重复提交 / F-W012 业务 message 透传）。
@@ -159,6 +160,8 @@ void main() {
     final items = (body['items'] as List).cast<Map>();
     expect(items[0]['dishId'], 'd1');
     expect(items[0]['quantity'], 2);
+    expect(items[0]['confirmedPrice'], 1000);
+    expect(body['clientOrderNo'], isNotEmpty);
     expect(items[0].containsKey('skuId'), isFalse); // 无规格不传 skuId
     expect(items[1]['skuId'], 'd2-large'); // 多规格必传 skuId
   });
@@ -235,5 +238,89 @@ void main() {
     await first;
     expect(adapter.requests, 1); // 全程仅一笔（防重复提交不产生第二笔订单）
     expect(container.read(submitProvider('t1')), SubmitPhase.idle);
+  });
+
+  test('网络结果不明时重试原请求并保留之后修改的购物车', () async {
+    var attempt = 0;
+    final adapter = StubAdapter((options) async {
+      if (attempt++ == 0) {
+        throw DioException(requestOptions: options, type: DioExceptionType.connectionError);
+      }
+      return _orderEnvelope('o-recovered');
+    });
+    final (container, _) = await _setup(adapter);
+    final cart = container.read(cartProvider('t1').notifier);
+    cart.add(_dish('d1'), null);
+    final submit = container.read(submitProvider('t1').notifier);
+    await expectLater(submit.submit(cart: container.read(cartProvider('t1'))), throwsA(isA<DioException>()));
+    cart.add(_dish('d2'), null);
+    await submit.submit(cart: container.read(cartProvider('t1')));
+    expect(adapter.bodies[0]['clientOrderNo'], adapter.bodies[1]['clientOrderNo']);
+    expect(adapter.bodies[1]['items'], hasLength(1));
+    expect(container.read(cartProvider('t1')).lines.single.dishId, 'd2');
+  });
+
+  test('结果不明期间删除后重新加入的同一菜品不会被旧订单清空', () async {
+    var attempt = 0;
+    final adapter = StubAdapter((options) async {
+      if (attempt++ == 0) throw DioException(requestOptions: options, type: DioExceptionType.connectionError);
+      return _orderEnvelope('o-recovered');
+    });
+    final (container, _) = await _setup(adapter);
+    final cart = container.read(cartProvider('t1').notifier);
+    cart.add(_dish('d1'), null);
+    final submit = container.read(submitProvider('t1').notifier);
+    await expectLater(submit.submit(cart: container.read(cartProvider('t1'))), throwsA(isA<DioException>()));
+    cart.clear();
+    cart.add(_dish('d1'), null);
+    await submit.submit(cart: container.read(cartProvider('t1')));
+    expect(container.read(cartProvider('t1')).lines.single.dishId, 'd1');
+  });
+
+  test('页面重建后保留待核查请求与幂等键', () async {
+    var attempt = 0;
+    final adapter = StubAdapter((options) async {
+      if (attempt++ == 0) throw DioException(requestOptions: options, type: DioExceptionType.connectionError);
+      return _orderEnvelope('o-recovered');
+    });
+    final (first, _) = await _setup(adapter);
+    first.read(cartProvider('t1').notifier).add(_dish('d1'), null);
+    await expectLater(first.read(submitProvider('t1').notifier).submit(cart:first.read(cartProvider('t1'))), throwsA(isA<DioException>()));
+    final second = ProviderContainer(overrides: [
+      appConfigProvider.overrideWithValue(_mockConfig),
+      sharedPrefsProvider.overrideWithValue(first.read(sharedPrefsProvider)),
+      apiClientProvider.overrideWithValue(first.read(apiClientProvider)),
+      orderRepositoryProvider.overrideWithValue(first.read(orderRepositoryProvider)),
+    ]);
+    addTearDown(second.dispose);
+    final recovered = second.read(submitProvider('t1').notifier);
+    expect(recovered.pendingCart!.totalFen, 1000);
+    await recovered.submit(cart:second.read(cartProvider('t1')));
+    expect(adapter.bodies[0]['clientOrderNo'], adapter.bodies[1]['clientOrderNo']);
+    expect(second.read(cartProvider('t1')).isEmpty, isTrue);
+  });
+
+  test('待核查订单属于旧会话时先要求人工核对', () async {
+    final adapter = StubAdapter((options) async => throw DioException(requestOptions:options, type:DioExceptionType.connectionError));
+    final (first, _) = await _setup(adapter);
+    final store = first.read(localStoreProvider);
+    TableSession session(String token, String code) => TableSession(tableToken:token, tableCode:code, tableId:'t03', tableName:'3号桌', storeName:'门店', storeAnnouncement:'', storeOpen:true);
+    await store.writeSession(session('old-token', 't1'));
+    first.read(cartProvider('t1').notifier).add(_dish('d1'), null);
+    await expectLater(first.read(submitProvider('t1').notifier).submit(cart:first.read(cartProvider('t1'))), throwsA(isA<DioException>()));
+    await store.writeSession(session('new-token', 'new-code'));
+    final second = ProviderContainer(overrides: [
+      appConfigProvider.overrideWithValue(_mockConfig),
+      sharedPrefsProvider.overrideWithValue(first.read(sharedPrefsProvider)),
+      apiClientProvider.overrideWithValue(first.read(apiClientProvider)),
+      orderRepositoryProvider.overrideWithValue(first.read(orderRepositoryProvider)),
+    ]);
+    addTearDown(second.dispose);
+    final recovered = second.read(submitProvider('new-code').notifier);
+    expect(recovered.pendingSessionMismatch, isTrue);
+    await expectLater(recovered.submit(cart:second.read(cartProvider('new-code'))), throwsStateError);
+    expect(adapter.requests, 1);
+    await recovered.clearReconciledAttempt();
+    expect(store.readPendingOrder('t1'), isNull);
   });
 }

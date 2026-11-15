@@ -132,7 +132,7 @@ void main() {
     );
     final container = await _pumpPanel(tester, lines: [soldLine]);
 
-    expect(find.text('¥58 · 已售罄'), findsOneWidget);
+    expect(find.text('¥58 · 不可售或规格失效，请移除重选'), findsOneWidget);
 
     // + 禁用：数量不变。
     await tester.tap(find.byIcon(Icons.add));
@@ -145,3 +145,4 @@ void main() {
     expect(container.read(cartProvider('t1')).isEmpty, isTrue);
   });
 }
+

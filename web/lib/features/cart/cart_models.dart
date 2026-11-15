@@ -10,6 +10,10 @@ class CartLine {
     required this.unitPrice,
     required this.quantity,
     this.soldOut = false,
+    this.pendingPrice,
+    this.optionIds = const [],
+    this.pendingSkuId,
+    this.lineId = '',
   });
 
   final String dishId;
@@ -27,6 +31,14 @@ class CartLine {
 
   /// 菜单刷新后变为售罄（菜品级）：面板标注、禁止增加、提交拦截（F-W006）。
   final bool soldOut;
+  /// 最新价格；非空表示顾客尚未确认价格变化。
+  final int? pendingPrice;
+  final List<String> optionIds;
+  final String? pendingSkuId;
+  /// 购物车行身份，区分删除后重新加入的同菜品。
+  final String lineId;
+  static int _nextLineId = 0;
+  static String _newLineId() => '${DateTime.now().microsecondsSinceEpoch}-${_nextLineId++}';
 
   String get key => '$dishId|${skuId ?? ''}';
 
@@ -35,19 +47,25 @@ class CartLine {
 
   int get subtotal => unitPrice * quantity;
 
-  CartLine copyWith({int? quantity, bool? soldOut}) => CartLine(
+  CartLine copyWith({int? quantity, bool? soldOut, int? unitPrice, int? pendingPrice, String? skuId, String? pendingSkuId, String? dishName, bool clearPendingPrice = false, bool clearPendingSkuId = false}) => CartLine(
         dishId: dishId,
-        skuId: skuId,
-        dishName: dishName,
+        skuId: skuId ?? this.skuId,
+        dishName: dishName ?? this.dishName,
         specNames: specNames,
-        unitPrice: unitPrice,
+        unitPrice: unitPrice ?? this.unitPrice,
         quantity: quantity ?? this.quantity,
         soldOut: soldOut ?? this.soldOut,
+        pendingPrice: clearPendingPrice ? null : pendingPrice ?? this.pendingPrice,
+        optionIds: optionIds,
+        pendingSkuId: clearPendingPrice || clearPendingSkuId ? null : pendingSkuId ?? this.pendingSkuId,
+        lineId: lineId,
       );
 
   factory CartLine.fromDish(Dish dish, Sku? sku, {int quantity = 1}) => CartLine(
         dishId: dish.id,
         skuId: sku?.skuId,
+        lineId: _newLineId(),
+        optionIds: sku?.optionIds ?? const [],
         dishName: dish.name,
         specNames: sku == null
             ? const []
@@ -69,6 +87,10 @@ class CartLine {
         unitPrice: (json['unitPrice'] as num).toInt(),
         quantity: (json['quantity'] as num).toInt(),
         soldOut: json['soldOut'] as bool? ?? false,
+        pendingPrice: (json['pendingPrice'] as num?)?.toInt(),
+        optionIds: (json['optionIds'] as List? ?? const []).cast<String>(),
+        pendingSkuId: json['pendingSkuId'] as String?,
+        lineId: json['lineId'] as String? ?? _newLineId(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -79,6 +101,10 @@ class CartLine {
         'unitPrice': unitPrice,
         'quantity': quantity,
         'soldOut': soldOut,
+        'pendingPrice': pendingPrice,
+        'optionIds': optionIds,
+        'pendingSkuId': pendingSkuId,
+        'lineId': lineId,
       };
 }
 
@@ -103,4 +129,5 @@ class CartState {
   bool get isEmpty => lines.isEmpty;
 
   bool get hasSoldOut => lines.any((l) => l.soldOut);
+  bool get hasPriceChanges => lines.any((l) => l.pendingPrice != null);
 }

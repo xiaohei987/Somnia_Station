@@ -1,7 +1,7 @@
 """Somnia Station 后端入口。
 
 设计目标（对应总体 PRD Q5）：单进程、零外部服务、门店局域网可跑，
-顾客手机扫码即可用；同一进程同时托管接口 + 顾客 H5 + 商家控制台。
+顾客手机扫码即可用；同一进程同时托管接口 + 顾客端 Flutter 构建 + 商家控制台。
 """
 from __future__ import annotations
 
@@ -12,16 +12,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, db, qr
+from . import config, db
 from .deps import client_base_url
 from .errors import ApiError, E_PARAM, E_SERVER, fail_response, ok
 from .routers import (
-    auth, menu, merchant_menu, merchant_orders, merchant_stats, merchant_store, orders, service_calls, uploads,
+    auth, menu, merchant_checkout, payment_listener, merchant_menu, merchant_orders, merchant_stats, merchant_store, tester_tools, orders, service_calls, uploads,
 )
-from .seed import seed
+from .seed import deactivate_staff_accounts, seed, seed_tester
 from .serializers import table_dto
 from .utils import now_iso
 
@@ -44,9 +44,9 @@ class _AccessLogWithoutQuery(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(_AccessLogWithoutQuery())
 
 
-def _sweeper():
+def _sweeper(stop_event: threading.Event):
     def loop():
-        while True:
+        while not stop_event.is_set():
             try:
                 domain_rows = db.query_all("SELECT DISTINCT store_id FROM orders WHERE status='pending_pay'")
                 for row in domain_rows:
@@ -55,10 +55,12 @@ def _sweeper():
                     domain.sweep_pending_pay(row["store_id"])
             except Exception:
                 pass
-            threading.Event().wait(SWEEP_INTERVAL)
+            if stop_event.wait(SWEEP_INTERVAL):
+                break
 
     thread = threading.Thread(target=loop, name="somnia-sweeper", daemon=True)
     thread.start()
+    return thread
 
 
 @asynccontextmanager
@@ -66,18 +68,39 @@ async def lifespan(app: FastAPI):
     config.ensure_dirs()
     config.token_secret()
     db.connect()
+    from .checkout import recover_interrupted_creations
+    recover_interrupted_creations()
+    from . import payment_listener_inbox
+    with db.write() as conn:
+        conn.executescript(payment_listener_inbox.SCHEMA + payment_listener.SCHEMA)
+        payment_listener_inbox.recover_interrupted(conn, now_iso())
     result = seed()
+    tester_result = seed_tester()
+    if tester_result.get("reason") == "test username or store ID already in use":
+        logging.error("测试账号未创建：test 用户名或测试门店 ID 已被占用，请检查现有数据")
     if result.get("seeded"):
         print("[init] 演示数据已写入：%s" % result)
-    _sweeper()
-    # 手机 App 局域网自动发现（UDP 8123）
+    unified = deactivate_staff_accounts()
+    if unified["deactivated"]:
+        logging.info("统一商家账号迁移：停用 %d 个遗留店员角色账号，撤销 %d 个登录会话", unified["deactivated"], unified["revokedSessions"])
+    stop_event = threading.Event()
+    sweeper = _sweeper(stop_event)
+    # 手机 App 局域网自动发现（UDP 8123）；部署可信 HTTPS 前端时用 SOMNIA_HTTPS_PORT 告知 App
     import os
 
     from . import discovery
 
-    discovery.start(int(os.environ.get("SOMNIA_HTTP_PORT", config.PORT)))
-    print("[init] Somnia Station backend %s 已启动" % VERSION)
-    yield
+    try:
+        https_port = int(os.environ.get("SOMNIA_HTTPS_PORT", "") or "0")
+    except ValueError:
+        https_port = 0
+    try:
+        discovery.start(int(os.environ.get("SOMNIA_HTTP_PORT", config.PORT)), https_port=https_port, stop_event=stop_event)
+        print("[init] Somnia Station backend %s 已启动" % VERSION)
+        yield
+    finally:
+        stop_event.set()
+        sweeper.join(timeout=2)
 
 
 app = FastAPI(
@@ -122,8 +145,8 @@ async def unhandled_handler(request: Request, exc: Exception):
 
 # ---------------- 业务路由 ----------------
 API = "/api/v1"
-for module in (auth, menu, orders, merchant_orders, merchant_menu, merchant_store, merchant_stats,
-               service_calls, uploads):
+for module in (auth, menu, orders, merchant_orders, merchant_checkout, payment_listener, merchant_menu, merchant_store, merchant_stats,
+               service_calls, tester_tools, uploads):
     app.include_router(module.router, prefix=API)
 
 
@@ -144,25 +167,114 @@ def addresses(request: Request):
                "hint": "手机与这台电脑连同一 Wi-Fi，选与电脑同网段的地址；扫码前先确认手机浏览器能打开该地址"})
 
 
-# ---------------- 顾客端 H5 ----------------
-CUSTOMER_INDEX = config.STATIC_DIR / "customer" / "index.html"
+# ---------------- 顾客端（Flutter Web 构建，ADR-0004 D1–D5） ----------------
+# 扫码入口唯一：/t/{tableCode}（含子路径）统一返回 Flutter 构建的 index.html
+# （SPA fallback）；构建产物由 scripts/sync_flutter_web.py 拷入 static/flutter/
+# （跳过 flutter_service_worker.js，顾客端暂不启用 SW，见 D6）。构建缺失时
+# 返回引导页而非白屏。main.dart.js / assets/ / canvaskit/ / images/ 等资产
+# 从根路径同源提供，保持 <base href="/"> 与既有二维码契约不变。
+FLUTTER_DIR = config.STATIC_DIR / "flutter"
 MERCHANT_INDEX = config.STATIC_DIR / "merchant" / "index.html"
+
+# index.html 从根路径引用的顶层文件（Flutter web 默认构建产物）。
+FLUTTER_ROOT_FILES = ("main.dart.js", "flutter_bootstrap.js", "flutter.js",
+                      "version.json", "manifest.json", "favicon.png")
+# 产物中的目录前缀，从根路径提供。
+FLUTTER_PREFIXES = ("assets", "canvaskit", "images", "icons")
+
+
+def _flutter_guide_page() -> str:
+    """构建缺失时的引导页（联调清单 A1：不白屏，提示构建与同步步骤）。"""
+    return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>顾客端尚未构建</title>
+<style>body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f7f9;color:#1f2329;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.card{background:#fff;border-radius:16px;box-shadow:0 2px 8px rgba(0,0,0,.08);padding:28px;max-width:560px;line-height:1.8}
+h1{font-size:20px;margin:0 0 10px}p{margin:6px 0;color:#4b5563;font-size:14px}
+code{background:#f4f5f7;padding:2px 6px;border-radius:6px;font-size:13px}
+ol{padding-left:22px;font-size:14px;color:#4b5563}
+</style></head><body><div class="card">
+<h1>顾客端页面尚未构建</h1>
+<p>扫码入口已切换为顾客端 Flutter Web 构建（ADR-0004），但本机还没有构建产物或未同步到后端。请依次执行：</p>
+<ol>
+<li><code>cd web &amp;&amp; flutter build web</code></li>
+<li><code>python app/backend/scripts/sync_flutter_web.py</code></li>
+<li>重启后端后刷新本页</li>
+</ol>
+<p>构建并同步完成后，桌台二维码（<code>/t/&lt;tableCode&gt;</code>）即可直接进入点餐页。</p>
+</div></body></html>"""
+
+
+def _customer_entry():
+    index = FLUTTER_DIR / "index.html"
+    if not index.is_file():
+        return HTMLResponse(_flutter_guide_page(), status_code=503)
+    return FileResponse(str(index), headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+def _flutter_file(name: str):
+    target = (FLUTTER_DIR / name).resolve()
+    if FLUTTER_DIR.resolve() not in target.parents and target != FLUTTER_DIR.resolve():
+        return None
+    if not target.is_file():
+        return None
+    return target
+
+
+@app.get("/", include_in_schema=False)
+def customer_scan_guide():
+    """无桌台会话时由顾客端显示扫码引导，不公开门店桌台列表。"""
+    return _customer_entry()
 
 
 @app.get("/t/{table_code}", include_in_schema=False)
-def customer_app(table_code: str):
-    return FileResponse(str(CUSTOMER_INDEX))
+@app.get("/t/{table_code}/{rest:path}", include_in_schema=False)
+def customer_app(table_code: str, rest: str = ""):
+    """顾客端入口与深链子路径（详情 / 确认页 / 订单状态）统一回落应用入口。"""
+    return _customer_entry()
+
+
+def _register_flutter_assets(app: FastAPI, prefix: str):
+    """把 Flutter 产物目录挂到根路径（ADR-0004 D3：根级资产路由）。"""
+
+    @app.get("/%s/{rest:path}" % prefix, include_in_schema=False)
+    def _flutter_asset(rest: str, _prefix: str = prefix):
+        target = _flutter_file("%s/%s" % (_prefix, rest))
+        if target is None:
+            return HTMLResponse("Not Found", status_code=404)
+        # /assets/、/canvaskit/ 路径带版本指纹可长缓存；images/icons 按 1 小时。
+        cache = "public, max-age=604800, immutable" if _prefix in ("assets", "canvaskit") else "public, max-age=3600"
+        return FileResponse(str(target), headers={"Cache-Control": cache})
+
+
+for _prefix in FLUTTER_PREFIXES:
+    _register_flutter_assets(app, _prefix)
+
+
+def _register_flutter_root_files(app: FastAPI, name: str):
+    @app.get("/" + name, include_in_schema=False)
+    def _flutter_root_file(_name: str = name):
+        target = _flutter_file(_name)
+        if target is None:
+            return HTMLResponse("Not Found", status_code=404)
+        return FileResponse(str(target), headers={"Cache-Control": "no-cache"})
+
+
+for _name in FLUTTER_ROOT_FILES:
+    _register_flutter_root_files(app, _name)
+
 
 
 @app.get("/m/", include_in_schema=False)
 @app.get("/m", include_in_schema=False)
+@app.get("/_workbench_v19/m/", include_in_schema=False)
 def merchant_console():
-    return FileResponse(str(MERCHANT_INDEX))
+    return FileResponse(str(MERCHANT_INDEX), headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/sw.js", include_in_schema=False)
 def service_worker():
-    """Service Worker 必须从根路径提供，才能拦截 /m/ 与 /t/* 的导航请求。"""
+    """Service Worker 仅服务商家工作台（顾客端 Flutter 构建不启用 SW，ADR-0004 D6）。"""
     return FileResponse(str(config.STATIC_DIR / "sw.js"), media_type="application/javascript",
                         headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
@@ -175,89 +287,6 @@ def download_apk():
     """手机端安装包（WebView 外壳 App）。"""
     return FileResponse(str(APK_FILE), media_type="application/vnd.android.package-archive",
                         filename="SomniaStation-1.0.0.apk")
-
-
-@app.get("/", include_in_schema=False)
-def landing(request: Request):
-    """门店主机 / 电脑浏览器上打开：看所有桌台二维码，直接拿手机扫。"""
-    from .netutil import lan_ipv4_list
-
-    base = client_base_url(request)
-    tips = ""
-    if "127.0.0.1" in base or "localhost" in base:
-        lan = ["http://%s:%s" % (ip, request.url.port or 8000) for ip in lan_ipv4_list()]
-        if lan:
-            base = lan[0]
-            tips = ('<div class="tip">当前是电脑本机访问，二维码已按局域网地址 '
-                    '<b>%s</b> 生成；手机连同一 Wi-Fi 扫描即可。'
-                    '若打不开，换成：%s</div>') % (
-                base, " ".join('<a href="/?base=%s">%s</a>' % (item.replace(":", "__"), item) for item in lan))
-    else:
-        lan = ["http://%s:%s" % (ip, request.url.port or 8000) for ip in lan_ipv4_list()]
-        if lan:
-            tips = '<div class="tip">手机需与电脑同网段，可用地址：%s</div>' % " ".join(
-                '<a href="/?base=%s">%s</a>' % (item.replace(":", "__"), item) for item in lan)
-
-    override = request.query_params.get("base")
-    if override:
-        base = override.replace("__", ":")
-
-    rows = db.query_all("SELECT * FROM dining_tables WHERE enabled=1 ORDER BY sort, created_at")
-    cards = []
-    for row in rows:
-        url = "%s/t/%s" % (base, row["table_code"])
-        cards.append(
-            '<div class="card"><div class="qr">%s</div><div class="tn">%s</div>'
-            '<div class="code">%s</div><a class="open" href="%s">打开点餐页</a></div>'
-            % (qr.render_svg(url, scale=5), row["name"], row["table_code"], url)
-        )
-    apk_url = base + "/download/SomniaStation.apk"
-    console_url = base + "/m/"
-    install_card = (
-        '<div class="pwa">'
-        '<div class="pwa-item"><div class="pwa-qr">%s</div>'
-        '<b>手机装 App（APK）</b><span>扫码下载安装；装完自动发现门店电脑，也可手填 <code>%s</code></span>'
-        '<a href="%s">直接下载</a></div>'
-        '<div class="pwa-item"><div class="pwa-qr">%s</div>'
-        '<b>或者免安装（PWA）</b><span>扫码打开工作台 → 安卓点「安装到桌面」/ iPhone 分享→添加到主屏幕</span>'
-        '<a href="%s">打开工作台</a></div>'
-        '</div>'
-    ) % (qr.render_svg(apk_url, scale=5), base, apk_url, qr.render_svg(console_url, scale=5), console_url)
-    store = db.query_one("SELECT * FROM stores ORDER BY created_at LIMIT 1")
-    html = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Somnia Station · 桌台二维码</title>
-<style>
-*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f7f9;color:#1f2329}
-header{padding:20px 16px;background:#fff;border-bottom:1px solid #eceef1}
-h1{font-size:18px;margin:0 0 6px}p{margin:0;color:#6b7280;font-size:13px;line-height:1.7}
-.tip{margin-top:10px;background:#fff4e5;color:#8a5a00;font-size:12.5px;padding:9px 11px;border-radius:10px;line-height:1.6}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;padding:16px}
-.card{background:#fff;border-radius:14px;padding:12px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.06)}
-.qr svg{width:100%%;height:auto;border-radius:8px}
-.tn{font-weight:600;margin-top:8px;font-size:15px}.code{color:#9aa1aa;font-size:11px;margin:2px 0 8px}
-.open{display:block;font-size:12px;color:#ff6b35;text-decoration:none}
-footer{padding:14px 16px 40px;color:#9aa1aa;font-size:12px;line-height:1.9}
-a{color:#ff6b35}
-.pwa{display:flex;gap:12px;padding:16px 16px 0;flex-wrap:wrap}
-.pwa-item{flex:1 1 260px;background:#fff;border-radius:14px;padding:12px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 1px 3px rgba(0,0,0,.06)}
-.pwa-qr{width:96px;flex:0 0 96px}.pwa-qr svg{width:96px;height:96px}
-.pwa-item b{display:block;font-size:14px;margin-bottom:4px}
-.pwa-item span{display:block;font-size:12px;color:#6b7280;line-height:1.6}
-.pwa-item code{background:#f4f5f7;padding:1px 5px;border-radius:4px;font-size:11.5px}
-.pwa-item a{font-size:12.5px;text-decoration:none;display:inline-block;margin-top:6px}
-</style></head><body>
-<header><h1>%s · 桌台二维码</h1>
-<p>手机连同一 Wi-Fi，用相机扫下方任一二维码即可点餐；也可直接打开 <a href="/m/">商家工作台</a> 或 <a href="/api/docs">接口文档</a>。</p>
-%s</header>
-%s
-<div class="grid">%s</div>
-<footer>演示账号：店长 manager / manager123 ｜ 店员 staff / staff123<br>
-顾客端地址形如 /t/&lt;tableCode&gt;；商家工作台 /m/；接口基址 /api/v1</footer>
-</body></html>""" % (
-        (store["name"] if store else "Somnia Station"), tips, install_card, "".join(cards) or "<p>暂无桌台</p>"
-    )
-    return HTMLResponse(html)
 
 
 # ---------------- 静态资源 ----------------

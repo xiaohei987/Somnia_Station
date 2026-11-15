@@ -80,7 +80,7 @@ def build_server() -> Path:
     if target_static.exists():
         shutil.rmtree(target_static)
     shutil.copytree(ROOT / "static", target_static)
-    print("  → 已复制 static/（H5 页面与图标）")
+    print("  → 已复制 static/（商家工作台 H5 + 图标；顾客端 Flutter 构建须先执行 scripts/sync_flutter_web.py 再打包）")
     return app_dir
 
 
@@ -115,14 +115,14 @@ def build_portable(app_dir: Path) -> Path:
     (staging / "使用说明.txt").write_text(
         "Somnia Station 绿色版\r\n"
         "====================\r\n"
-        "1. 双击「启动点餐系统.bat」/「SomniaStation.exe」→ 浏览器自动打开桌台二维码页\r\n"
-        "2. 手机连同一 Wi-Fi，扫页面上的二维码即可点餐\r\n"
-        "3. 商家工作台：http://电脑IP:8000/m/  账号 manager / manager123（店长）、staff / staff123（店员）\r\n"
+        "1. 双击「启动点餐系统.bat」/「SomniaStation.exe」→ 浏览器自动打开商家工作台\r\n"
+        "2. 手机连同一 Wi-Fi，在商家工作台桌台页查看或下载桌台码\r\n"
+        "3. 商家工作台：http://电脑IP:8000/m/  账号 manager / manager123（统一商家账号）\r\n"
         "4. 数据保存在本目录 data\\ 下（somnia.db 为数据库，删除即重置演示数据）\r\n"
         "5. 停止服务：任务管理器结束 SomniaStation.exe，或运行 SomniaStation.exe --stop\r\n"
         "6. 手机打不开时：Windows 防火墙放行 8000 端口（管理员 PowerShell）\r\n"
         "   New-NetFirewallRule -DisplayName \"Somnia Station 8000\" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow\r\n"
-        "7. 更多见 backend/docs/deploy-on-phone.md\r\n",
+        "7. 更多见仓库 docs/deploy-on-phone.md 与 docs/install-package.md\r\n",
         encoding="utf-8")
 
     final = RELEASE / ("SomniaStation-portable-%s.zip" % VERSION)
