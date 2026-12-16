@@ -20,6 +20,7 @@
 | 营业统计 | [`docs/spec/api/backend-stats.md`](backend-stats.md) | 已实现 |
 | 桌台结算与收款码设置 | [`docs/spec/api/backend-checkout.md`](backend-checkout.md) | 试点已实施，设备验收未完成 |
 | 收款通知监听 | [`docs/spec/api/backend-payment-listener.md`](backend-payment-listener.md) | 已接入，真实到账未验收 |
+| 商家 App 更新 | [`docs/spec/api/backend-app-update.md`](backend-app-update.md) | 已实现；真实 Gitee Release 与真机覆盖升级通过（2026-12-11），签名密钥已轮换 |
 
 > 本端如需二次拆解（一模块一文档 + Flutter 侧 dio 封装约定、错误码映射表），按下方模板在本目录创建（文件名加 `app-` 前缀），勿复制事实到两处。
 

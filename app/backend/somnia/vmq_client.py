@@ -166,6 +166,8 @@ class VmqAdmin:
                 values[field] = decoded
         if expected_digests is not None:
             for field, digest in zip(('wxpay', 'zfbpay'), expected_digests):
+                if digest is None:
+                    continue  # 未启用的渠道不参与校验，也不修改远端留存码。
                 actual = hashlib.sha256(values[field].encode('utf-8')).hexdigest()
                 if not digest or not hmac.compare_digest(actual, digest):
                     raise VmqCodeMismatch('收款码与部署方核验的账号不一致')

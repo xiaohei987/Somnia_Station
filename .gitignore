@@ -29,6 +29,7 @@ build/
 .env
 .env.*
 *.key
+*.pem
 
 # ===== 后端运行期产物（app/backend/） =====
 __pycache__/
@@ -57,6 +58,11 @@ test*.bat
 # ===== 测试截图（跑完即删，不入库） =====
 debug/tmp-*/
 docs/screenshots/emulator-*.png
+
+# ===== 本地部署/联调产物（含 SSH 私钥、keystore、证书与服务器信息，严禁入库） =====
+tmp_deploy_scripts/
+tmp_e2e/
+/debug/
 
 # ===== 打包产物 =====
 app/backend/build/

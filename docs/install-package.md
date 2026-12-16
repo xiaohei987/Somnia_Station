@@ -132,10 +132,10 @@ SomniaStation-Setup-0.1.0.exe /silent /uninstall /keep-data=false
 - 源码：`app/backend/mobile/`（`app/src/com/somnia/station/MainActivity.java` + `AndroidManifest.xml` + 图标资源）
 - 构建：`bash app/backend/mobile/build_apk.sh`，**不依赖 Gradle** —— 用 build-tools 的 `aapt2 → javac → d8 → zipalign → apksigner` 手工链路出包
 - 依赖：JDK 17 + Android SDK 的 `build-tools` 与 `platforms/android-34`，工具链根目录用环境变量 `SOMNIA_ANDROID_TOOLCHAIN` 指定
-- 签名：`app/backend/mobile/app/somnia-release.jks`（自签名，口令 `somnia123456`）；正式对外分发请换成自己的密钥库并备份
+- 签名：由部署方保管的签名库与环境变量 `SOMNIA_APK_STORE_PASSWORD` / `SOMNIA_APK_KEY_PASSWORD`（`build_apk.sh` 亦可用 `SOMNIA_ANDROID_KEYSTORE` / `SOMNIA_ANDROID_KEY_ALIAS` 指定）；签名库与口令须离线备份，不提交仓库
 
-包信息：`com.somnia.station` · versionName `1.0.0` · minSdk 21（Android 5.0+）· targetSdk 34 · ≈41 KB。
-SHA256：`f454fa28961e4ee086889c82270541fcadcbc4ef6478222106f91293eaf0dc9f`
+包信息（历史 1.0.0；当前 v1.3.0 构建见 §九）：`com.somnia.station` · versionName `1.0.0` · minSdk 21（Android 5.0+）· targetSdk 34 · ≈41 KB。
+SHA256（历史 1.0.0）：`f454fa28961e4ee086889c82270541fcadcbc4ef6478222106f91293eaf0dc9f`
 
 ## 八、APK 验证记录（Android 模拟器实测）
 
@@ -161,3 +161,99 @@ Android 监听版本源码位于 `mobile/app/`，要求 Android 6.0（API 23）�
 监听事件、核对与审计记录暂定长期保留、不自动删除；部署时应保护并备份数据库，预留存储空间。保留策略若需调整，先评估去重、离线重传和对账影响。
 
 旧配对版本曾在一台 Android 16 小米设备上安装并验证权限开启、设备配对、心跳在线、权限关闭后的心跳超时离线、重新授权及更新安装后的重连；并通过临时测试包在手机上直接向通知服务注入合成样例，验证隔离 Vmq 和临时后端的签名回调及重复更新核对。另用隔离测试包名映射验证了 Android 系统发布和投递合成通知；上述测试均非真实支付应用的系统通知。尚未进行真实支付账户到账和通知样本验收，不应据此声称监听可靠或用于正式商用。
+
+2026-12-10：云端部署（`https://123.207.16.185`）的安装包已重建为 v1.2.1（versionCode 6，minSdk 23，targetSdk 34，约 53 KB），内置该地址且不烘焙证书指纹（新服务器使用公开可信证书），已放入固定文件名的两个槽位 `app/backend/static/download/SomniaStation-1.0.0.apk` 与 `app/backend/release/SomniaStation-1.0.0.apk`——`/download/SomniaStation.apk` 现在提供的就是这个版本；上文 1.0.0 的包信息与 SHA256 仅对应历史版本。签名库由部署方在本机保管并须备份（不是上文的 `somnia-release.jks`），与测试手机上原先安装的 v1.2.0 是同一把钥匙，因此可原位覆盖安装；装有其它签名（如 1.0.0）的手机需先卸载再装。真机（小米 2410DPN6CC / Android 17）验证：原位覆盖安装后已保存地址与登录态保留，冷启动直连、退出重登、接单 / 出餐完成的原生二次确认、桌台码与结算预览抽屉均正常；收款监听的配对、真实收款码核验与到账验收尚未完成。
+
+## 九、商家 App 更新系统（v1.3.0 起）
+
+v1.3.0 / versionCode 7 起，商家 App 内置检查、下载、校验和系统安装器覆盖安装。**第一个带更新器的版本必须手动安装一次**；旧版本无法自我更新。完整验收与安全边界见 [F-M015](spec/features/app/f-m015-app-update.md) 和 [ADR app-0008](adr/app-0008-in-app-update.md)。
+
+### 9.1 版本号、渠道与构建
+
+1. `versionCode` 严格递增、发布后不复用；`versionName` 使用语义化版本（`1.3.0`、`1.3.1-beta.1`）；Gitee tag 固定 `v{versionName}`。
+2. 正式包 `prerelease=false`、`update_channel=stable`；测试包 `prerelease=true`、`update_channel=beta`。两者使用**相同包名、相同签名**，可互相覆盖安装；beta 的 `versionCode` 必须高于当前 stable。
+3. App 内固定访问官方更新服务（默认 `https://123.207.16.185`），不跟随门店服务器；构建时必须显式核对 `update_channel` 与 `update_service_base`。
+
+PowerShell（Windows）：
+
+```powershell
+$env:SOMNIA_APK_STORE_PASSWORD = '<从密钥服务读取>'
+$env:SOMNIA_APK_KEY_PASSWORD = '<从密钥服务读取>'
+powershell -File app/backend/mobile/build_apk.ps1 `
+  -AndroidSdk "$env:ANDROID_SDK_ROOT" -JavaHome "C:\Program Files\Java\jdk-17" `
+  -KeyStore "<签名库路径>" -KeyAlias "<别名>" -OutputApk "build/SomniaStation-1.3.0.apk" `
+  -ServerBase https://123.207.16.185 `
+  -UpdateChannel stable -UpdateServiceBase https://123.207.16.185
+```
+
+bash（Linux/macOS/云构建）：
+
+```bash
+# 签名库与口令由部署方保管，从密钥服务/进程环境读取，不写入仓库
+export SOMNIA_ANDROID_KEYSTORE=/安全路径/somnia-release.jks
+export SOMNIA_ANDROID_KEY_ALIAS=somnia
+export SOMNIA_APK_STORE_PASSWORD="$(从密钥服务读取)"
+export SOMNIA_APK_KEY_PASSWORD="$(从密钥服务读取)"
+
+SOMNIA_UPDATE_CHANNEL=beta \
+SOMNIA_UPDATE_SERVICE_BASE=https://123.207.16.185 \
+SOMNIA_SERVER_BASE=https://123.207.16.185 \
+bash app/backend/mobile/build_apk.sh
+```
+
+`build_apk.sh` 默认输出 `SomniaStation-{versionName}.apk`（与 Gitee Release 资产名一致）；stable/beta 请在独立目录构建或用 `SOMNIA_APK_OUTPUT` 指定不同路径，避免互相覆盖。构建后核对：
+
+```bash
+aapt2 dump badging <apk> | grep -E "package|versionCode|versionName"
+aapt2 dump resources <apk> | grep -E "update_channel|update_service_base|default_server_base"
+apksigner verify --verbose <apk>
+```
+
+正式发版前必须确认：`versionCode` 比已发布最大值 +1、渠道与 `prerelease` 一致、更新服务地址为官方 HTTPS、签名库与手机上已安装版本一致。签名库丢失将导致所有设备无法覆盖更新；签名库和口令只从环境变量或密钥服务读取，不写入仓库。
+
+### 9.2 生成 update.json
+
+```bash
+python scripts/make_update_manifest.py \
+  --apk build/SomniaStation-1.3.0.apk \
+  --version-code 7 --version-name 1.3.0 \
+  --channel stable --min-version-code 6 \
+  --notes "修复……；新增……" \
+  --repo <owner>/somnia_-station \
+  --sha256-file
+```
+
+脚本按 APK 全文件计算 SHA-256 与字节大小，生成 `update.json`（必要时同时生成 `.apk.sha256`）。`minVersionCode` 必填：通常填当前 stable 的 `versionCode`，只有契约不兼容或安全修复需要强制更新时才提高，且不得大于 `versionCode`。`notes` 为纯文本，不超过 2000 字。
+
+### 9.3 Gitee 公开 Release 发布检查表
+
+1. 使用维护人指定的公开仓库 `xiaoheiyaya/somnia_-station`（显示名 `Somnia_Station`，默认分支 `main`）。该仓库同时承载源码，因此发布只新增 Release 资产：每个 Release 只上传 APK、`update.json` 和校验文件；不把密钥、部署配置或内部文档放入 Release 资产。
+2. 创建 tag `v{versionName}`，上传 `SomniaStation-{versionName}.apk`、`update.json`、可选 `.apk.sha256`；正式版取消“预发布”，测试版勾选“预发布”。
+3. 匿名验证：退出登录/无 Cookie 下载 APK 与 `update.json` 成功；核对 SHA-256、字节大小、`apkUrl` 主机与文件名、`channel` 与 `prerelease` 一致。发布后资产不可变，修正只能发更高 `versionCode`。
+4. 配置官方后端 `SOMNIA_APP_UPDATE_REPO=<owner>/<repo>`（必要时调整 `SOMNIA_APP_UPDATE_CACHE_TTL` / `SOMNIA_APP_UPDATE_STALE_TTL`），等待缓存过期或重启服务；分别请求 `/api/v1/app/update?channel=stable` 与 `?channel=beta`，确认不串版本。
+5. 真机：在上一版本设备上触发检查，完成下载、签名校验、系统安装器和冷启动，确认版本号更新且已保存地址、登录态、本机监听数据保留。
+6. 发布后观察后端日志的成功/失败分类、Gitee 下载情况与商家反馈；保留 APK 与 `update.json` 本地副本。
+
+### 9.4 回滚与紧急停止
+
+- 发布前发现问题：删除/替换尚未被下载的 Release，重新发更高 `versionCode`；已安装的坏版本不能远程降级，只能发修复版，必要时提高 `minVersionCode`。
+- 需要立即停止新提示：关闭更新开关 `SOMNIA_APP_UPDATE_ENABLED=0`（接口返回 4040）或调整缓存；已下载未安装的包不会自动安装。
+- Gitee 不可用/限流时 App 只提示重试或打开 Gitee 页面，明确不做服务器镜像兜底。
+
+### 9.5 公开仓库只读验证说明
+
+- 校验文件完整性：`sha256sum SomniaStation-1.3.0.apk` 与 `update.json.sha256` / `.apk.sha256` 对比。
+- 校验签名：`apksigner verify --print-certs SomniaStation-1.3.0.apk`；证书 SHA-256 应与手机上已安装 App 的签名证书一致（同签名才能覆盖安装并保留数据）。
+- 校验元数据：`update.json` 的 `size` 必须等于 APK 字节数（上限 20 MB），`apkUrl` 必须指向同仓库同 tag 的 `SomniaStation-{versionName}.apk`。
+- 官方更新服务需要允许出站 HTTPS 访问 `gitee.com` 与 `foruda.gitee.com`；Gitee 匿名 API 实测限额约 60 次/分钟/IP，后端缓存会显著降低实际请求量。
+
+### 9.6 实际发布记录（2026-12-11）
+
+- 发布仓库：`https://gitee.com/xiaoheiyaya/somnia_-station/releases`（显示名 `Somnia_Station`）；已发布 `v1.3.0`、`v1.3.1`，均为正式 Release（`prerelease=false`），资产含 APK、`update.json`、SHA-256 文件。
+- v1.3.0 APK SHA-256：`888328e8cbc9c0c75ea20ab440b5e25acafd63ac032a3886114f8db3d598e7f0`；v1.3.1 APK SHA-256：`6485d692cca29a8fe614b7c0486ba704aff321d74f2358f2139991fe74b5e8fb`；签名证书 SHA-256：`190da491a87fe746b46c833fb01d8cf7197f9d2c715935932b0317299a0395a7`。
+- 云端 `GET /api/v1/app/update?channel=stable` 返回 v1.3.1 / versionCode 8；beta 当前返回 4040（未发布 beta）。
+- **签名密钥轮换**：原 `somnia-cloud.jks` 口令不可得，维护人确认改用 `tmp_deploy_scripts/keys/somnia-release-v2.jks`（别名 `somnia-release`），口令只存用户级环境变量（`SOMNIA_ANDROID_KEYSTORE_PASSWORD` / `SOMNIA_APK_STORE_PASSWORD` / `SOMNIA_APK_KEY_PASSWORD`）。旧正式包 v1.2.1 及更早版本无法覆盖升级，所有设备须卸载后手工安装 v1.3.0（本地数据丢失）；从 v1.3.0 起同签名可自动更新。新密钥与口令须离线备份。
+- 真机（Xiaomi 2410DPN6CC / Android 17）：v1.3.0(7) → 真实 Gitee 检查/下载/校验 → MIUI 系统安装器覆盖 → v1.3.1(8)，登录态保留，设置页显示 v1.3.1，手动检查“已是最新版本”。
+- 联调修复：Gitee Release 列表按创建时间升序返回，后端已改为按 `created_at` 取最新；相关测试 17 passed / 13 subtests。
+- 2026-12-12 补验：模拟器 API 35 + 本地 HTTPS mock 验证 SHA-256 篡改拒绝、签名不一致拒绝、Gitee 资产 404 下载失败、更新服务不可达检查失败与强制更新弹窗；手机最终卸载后重装官方 v1.3.1。已发布 v1.3.1 的 `Somnia 点餐` / `Somnia 收款通知监听` 中文标签因旧 `build_apk.ps1` 按 ANSI 读取 UTF-8 Manifest 显示为乱码（仅显示文案，不影响功能）；脚本已补 `-Encoding UTF8`，下次发版生效。
+- 注意：本次工作区改动尚未推送到 Gitee `main`，Release 页面自动生成的源码 zip/tar 与 APK 源码不一致；请勿用源码归档复核 APK，应以本地工作区源码 + 已发布 APK/`update.json` 为准，推送源码后发更高版本重新归档。

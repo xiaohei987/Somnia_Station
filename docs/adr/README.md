@@ -33,6 +33,8 @@
 | [0004](app-0004-embedded-payment-listener.md) | 商家 App 监听收款通知，由后端对接 Vmq | Proposed（已接入，真实到账待验收） | 2026-11-05 |
 | [0005](app-0005-qr-menu-customer-web.md) | 桌台码与菜单页接入顾客端 Web 页面，菜单数据以顾客端为准 | Accepted（已接受，2026-11-06） | 2026-11-06 |
 | [0006](app-0006-table-settlement-entry.md) | 桌台页直接发起结算：静态收款码展示与自动到账监听 | 已实施（2026-11-10） | 2026-11-08 |
+| [0007](app-0007-self-signed-cert-pinning.md) | 无域名部署的收款监听 HTTPS 信任锚：自签证书 + 构建期指纹锁定 | Accepted（已实施，2026-11-16 真机验证通过） | 2026-11-16 |
+| [0008](app-0008-in-app-update.md) | 商家 App 应用内更新：Gitee 公开 Release + 官方更新服务 | Accepted（已实施并完成真实 Release、真机覆盖升级、强制更新弹窗，以及模拟器 SHA-256 篡改/签名不一致/下载失败/检查失败补验；签名密钥轮换，旧版需卸载重装；取消安装/beta 设备侧/矩阵经用户确认不再补测） | 2026-12-11 |
 
 ### 后端（backend）
 

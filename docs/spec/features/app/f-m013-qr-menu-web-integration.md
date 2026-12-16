@@ -1,6 +1,6 @@
 # F-M013：桌台码与菜单页接入顾客端 Web 页面
 
-> 上游：[US-M004](../../../../docs/prd/prd-merchant-app.md)、[US-M005](../../../../docs/prd/prd-merchant-app.md)、FR-M08/FR-M11/12｜[ADR app-0005](../../../adr/app-0005-qr-menu-customer-web.md)｜状态：已实现（非真机验收完成 2026-11-06；真机复核沿用联调清单待办）
+> 上游：[US-M004](../../../../docs/prd/prd-merchant-app.md)、[US-M005](../../../../docs/prd/prd-merchant-app.md)、FR-M08/FR-M11/12｜[ADR app-0005](../../../adr/app-0005-qr-menu-customer-web.md)｜状态：已实现（非真机验收完成 2026-11-06；2026-12-11 真机复核：桌台码指向新地址、二维码下载与换码、顾客菜单与商家改菜同步（4.2 秒内）通过；真机扫码人工复核仍未执行，顾客端按用户确认不单独测）
 
 ## 流程与规则
 

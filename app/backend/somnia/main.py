@@ -19,7 +19,7 @@ from . import config, db
 from .deps import client_base_url
 from .errors import ApiError, E_PARAM, E_SERVER, fail_response, ok
 from .routers import (
-    auth, menu, merchant_checkout, payment_listener, merchant_menu, merchant_orders, merchant_stats, merchant_store, tester_tools, orders, service_calls, uploads,
+    auth, menu, merchant_checkout, payment_listener, merchant_menu, merchant_orders, merchant_stats, merchant_store, tester_tools, orders, service_calls, uploads, app_update,
 )
 from .seed import deactivate_staff_accounts, seed, seed_tester
 from .serializers import table_dto
@@ -146,7 +146,7 @@ async def unhandled_handler(request: Request, exc: Exception):
 # ---------------- 业务路由 ----------------
 API = "/api/v1"
 for module in (auth, menu, orders, merchant_orders, merchant_checkout, payment_listener, merchant_menu, merchant_store, merchant_stats,
-               service_calls, tester_tools, uploads):
+               service_calls, tester_tools, uploads, app_update):
     app.include_router(module.router, prefix=API)
 
 

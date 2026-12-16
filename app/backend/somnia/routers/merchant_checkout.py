@@ -160,8 +160,8 @@ def _deployment(store_id):
     names = ('STORE_ID', 'BASE_URL', 'CALLBACK_BASE_URL', 'ACCOUNT_ID', 'SECRET',
              'ADMIN_USER', 'ADMIN_PASSWORD', 'WECHAT_SHA256', 'ALIPAY_SHA256')
     values = [os.environ.get('SOMNIA_VMQ_' + name, '').strip() for name in names]
-    if (not all(values) or values[0] != store_id or not _valid_url(values[1]) or
-            not _valid_url(values[2]) or not all(re.fullmatch('[0-9a-f]{64}', d) for d in values[-2:])):
+    if (not all(values[:7]) or not any(values[-2:]) or values[0] != store_id or not _valid_url(values[1]) or
+            not _valid_url(values[2]) or any(d and not re.fullmatch('[0-9a-f]{64}', d) for d in values[-2:])):
         raise ApiError(E_STATUS_CONFLICT, '服务端支付配置缺失或无效，请联系部署人员')
     return values
 
@@ -299,12 +299,14 @@ def save_payment_codes(body: SimpleCodesBody, staff=Depends(require_merchant)):
             raise ApiError(E_STATUS_CONFLICT, '存在未释放的支付单，请先完成核对和隔离')
         if conn.execute('SELECT 1 FROM vmq_configuration_guard WHERE store_id=?', (store_id,)).fetchone():
             raise ApiError(E_STATUS_CONFLICT, '上次同步结果待部署人员核对，请勿重复操作')
-        if (not old or not old['wechat_digest']) and not wx:
-            raise ApiError(E_PARAM, '首次配置请上传微信收款码')
-        if (not old or not old['alipay_digest']) and not ali:
-            raise ApiError(E_PARAM, '首次配置请上传支付宝收款码')
-        if old and ((not wx and old['wechat_digest'] != wx_digest) or
-                    (not ali and old['alipay_digest'] != ali_digest)):
+        wx_active = bool(wx or (old and old['wechat_digest']))
+        ali_active = bool(ali or (old and old['alipay_digest']))
+        if not (wx_active or ali_active):
+            raise ApiError(E_PARAM, '请至少上传一种收款码')
+        if (wx_active and not wx_digest) or (ali_active and not ali_digest):
+            raise ApiError(E_STATUS_CONFLICT, '该收款渠道尚未经部署方核验，请联系部署人员')
+        if old and ((wx_active and not wx and old['wechat_digest'] != wx_digest) or
+                    (ali_active and not ali and old['alipay_digest'] != ali_digest)):
             raise ApiError(E_STATUS_CONFLICT, '已核验的收款码与部署配置不一致，请上传对应渠道图片并联系部署人员')
         conn.execute('INSERT INTO vmq_configuration_guard VALUES (?,?)', (store_id, now_iso()))
         if old:
@@ -314,7 +316,8 @@ def save_payment_codes(body: SimpleCodesBody, staff=Depends(require_merchant)):
                          (store_id, base, callback, account, secret, now_iso()))
     uncertain = True
     try:
-        VmqAdmin(base, secret).sync_codes(user, password, wx, ali, (wx_digest, ali_digest))
+        VmqAdmin(base, secret).sync_codes(user, password, wx, ali,
+                                        (wx_digest if wx_active else None, ali_digest if ali_active else None))
         uncertain = False  # The write and full readback are confirmed.
         if not state(staff)['data']['online']:
             raise ApiError(E_STATUS_CONFLICT, '收款码已同步，但监听离线；请检查监听后重新保存')
@@ -322,14 +325,15 @@ def save_payment_codes(body: SimpleCodesBody, staff=Depends(require_merchant)):
             if conn.execute('SELECT 1 FROM retired_payment_accounts WHERE account_id=?', (account,)).fetchone():
                 raise ApiError(E_STATUS_CONFLICT, '收款账号已退役，请联系部署人员')
             # 同步留存上传的收款码图片；未更换的渠道保留旧图（对应摘要经上方校验未变）。
-            conn.execute('UPDATE vmq_settings SET wechat_enabled=1,alipay_enabled=1,wechat_verified=1,alipay_verified=1,'
+            conn.execute('UPDATE vmq_settings SET wechat_enabled=?,alipay_enabled=?,wechat_verified=?,alipay_verified=?,'
                          'wechat_digest=?,alipay_digest=?,wechat_image=COALESCE(?,wechat_image),alipay_image=COALESCE(?,alipay_image),updated_at=? WHERE store_id=?',
-                         (wx_digest, ali_digest, wx, ali, now_iso(), store_id))
+                         (int(wx_active), int(ali_active), int(wx_active), int(ali_active),
+                          wx_digest if wx_active else '', ali_digest if ali_active else '', wx, ali, now_iso(), store_id))
             conn.execute("UPDATE stores SET payment_mode='vmq',updated_at=? WHERE id=?", (now_iso(), store_id))
             # backend-0003：切换到桌台结算时补标存量未收款堂食单，避免「点单在先、
             # 启用收款在后」的历史订单永久无法结算。
             checkout.enable_vmq_settlement(conn, store_id)
-        return ok({'wechatVerified': True, 'alipayVerified': True, 'paymentMode': 'vmq'})
+        return ok({'wechatVerified': wx_active, 'alipayVerified': ali_active, 'paymentMode': 'vmq'})
     except VmqSyncUncertain:
         uncertain = True
         raise ApiError(E_STATUS_CONFLICT, '同步结果未知，已暂停渠道；请联系部署人员核对后恢复')

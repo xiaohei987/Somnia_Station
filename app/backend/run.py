@@ -21,6 +21,8 @@ def main():
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--reload", action="store_true")
+    parser.add_argument("--certfile", default=None, help="TLS 证书（PEM）；与 --keyfile 同时提供时启用 HTTPS")
+    parser.add_argument("--keyfile", default=None, help="TLS 私钥（PEM）")
     args = parser.parse_args()
 
     import os
@@ -29,17 +31,23 @@ def main():
 
     import uvicorn
 
+    tls = {}
+    if args.certfile and args.keyfile:
+        # 无域名部署用自签证书；商家 App 构建时烘焙证书指纹锁定，浏览器仍会提示不受信
+        tls = {"ssl_certfile": args.certfile, "ssl_keyfile": args.keyfile}
+
     print("=" * 62)
     print(" Somnia Station · 堂食扫码点餐后端")
     print("=" * 62)
-    print(" 电脑商家工作台：http://127.0.0.1:%d/m/" % args.port)
+    scheme = "https" if tls else "http"
+    print(" 电脑商家工作台：%s://127.0.0.1:%d/m/" % (scheme, args.port))
     for ip in lan_ipv4_list():
-        print(" 手机商家工作台：http://%s:%d/m/" % (ip, args.port))
+        print(" 手机商家工作台：%s://%s:%d/m/" % (scheme, ip, args.port))
     print(" 演示账号：      manager / manager123")
     print(" 顾客点餐页：    /t/<tableCode>                 （扫码直达）")
     print(" 接口文档：      /api/docs")
     print("=" * 62)
-    uvicorn.run("somnia.main:app", host=args.host, port=args.port, reload=args.reload, log_level="info")
+    uvicorn.run("somnia.main:app", host=args.host, port=args.port, reload=args.reload, log_level="info", **tls)
 
 
 if __name__ == "__main__":

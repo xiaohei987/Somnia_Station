@@ -24,6 +24,15 @@ final class ListenerHttp {
     static Response post(String base, String path, String token, JSONObject body) throws Exception {
         if (!validBase(base)) throw new IllegalArgumentException("HTTPS required");
         HttpURLConnection connection = (HttpURLConnection) new URL(base + "/api/v1" + path).openConnection();
+        if (connection instanceof javax.net.ssl.HttpsURLConnection) {
+            javax.net.ssl.HttpsURLConnection https = (javax.net.ssl.HttpsURLConnection) connection;
+            // 自签部署：构建时烘焙了证书指纹且目标是锁定服务器时改用锁定工厂（含系统回退），其余维持默认校验
+            java.net.URI uri = new java.net.URI(base);
+            int port = uri.getPort() == -1 ? 443 : uri.getPort();
+            if (ServerTrust.active() && ServerTrust.pinnedHost(uri.getHost(), port)) {
+                https.setSSLSocketFactory(ServerTrust.pinnedContext().getSocketFactory());
+            }
+        }
         connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(8000); connection.setReadTimeout(12000);
         connection.setRequestMethod("POST"); connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");

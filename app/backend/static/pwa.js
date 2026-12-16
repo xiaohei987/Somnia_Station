@@ -11,7 +11,11 @@
   var standalone = window.matchMedia('(display-mode: standalone)').matches
     || window.navigator.standalone === true;
 
-  if ('serviceWorker' in navigator) {
+  // Android 商家 App 壳内不注册 SW：壳内页面走自签锁定 HTTPS（证书错误放行），系统会按
+  // 不安全上下文拒绝 SW 注册并触发下面的失败横幅；原生容器也用不到离线页面壳。
+  var isAppShell = /SomniaStationApp\//.test(navigator.userAgent);
+
+  if ('serviceWorker' in navigator && !isAppShell) {
     function showUpdateFailure() {
       var notice = document.getElementById('pwaUpdateStatus');
       if (!notice) {

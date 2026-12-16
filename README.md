@@ -2,7 +2,7 @@
 
 餐饮**堂食扫码点餐系统** —— 顾客扫桌台二维码，在手机浏览器中自助点餐下单；商家通过 App 实时接单，并一站式管理菜品、桌台、门店与营业数据。
 
-> **当前进度：** PRD 已编写；**后端 MVP 已实现并跑通两端全流程（手机可直接用）**；顾客端（web）已完成 M1 开发——spec 拆解完毕（草案待评审）、技术决策 ADR 已接受（`docs/adr/web-0001~0003`）、Flutter Web 工程搭建完成（mock 模式可全流程验收）；商家端（app）处于需求文档阶段，技术选型待讨论（`docs/adr/app-0001`）。
+> **当前进度：** PRD 已编写；**后端 MVP 已实现并跑通两端全流程（手机可直接用）**；顾客端（web）已完成 M1 开发——spec 拆解完毕、技术决策 ADR 已接受、Flutter Web 工程搭建完成并接入扫码入口；商家端（app）现有 Android WebView 外壳 + H5 工作台已实现登录、订单、菜单、桌台、结算、收款监听与 v1.3.0/v1.3.1 App 更新链路（技术选型见 `docs/adr/app-0002`，更新见 `docs/adr/app-0008`）。
 
 ## 产品组成
 
@@ -32,8 +32,7 @@ python run.py          # 手机同一 Wi-Fi，打开终端打印的 http://<电�
 | 商家工作台 | `http://<电脑IP>:8000/m/` | 统一商家账号 `manager/manager123`（ADR-0003） |
 | 接口文档 | `http://<电脑IP>:8000/api/docs` | — |
 
-手机端细节与排查见 [`docs/deploy-on-phone.md`](docs/deploy-on-phone.md)；安装包与静默部署见 [`docs/install-package.md`](docs/install-package.md)。
-
+手机端细节与排查见 [`docs/deploy-on-phone.md`](docs/deploy-on-phone.md)；安装包、静默部署与商家 App 更新发布见 [`docs/install-package.md`](docs/install-package.md)（更新链路见 [F-M015](docs/spec/features/app/f-m015-app-update.md)）。
 
 ## 仓库结构
 
@@ -50,9 +49,11 @@ Somnia_Station/
 │   │   ├── integration/         # 两端联调清单
 │   │   └── data-model.md        # 后端数据模型（SQLite）
 │   ├── adr/                     # 架构决策记录：web-/app-/backend- 前缀，编号按端独立递增
+│   ├── plan/                    # 开发计划索引与历史归档
 │   ├── deploy-on-phone.md       # 手机使用与部署指南
-│   ├── install-package.md       # 安装包与静默部署
+│   ├── install-package.md       # 安装包、静默部署与 App 更新发布
 │   └── screenshots/             # 界面 / APK / 模拟器验收截图
+├── scripts/                     # 发布工具（如 make_update_manifest.py）
 ├── web/                         # 顾客端（Flutter Web）
 └── app/                         # 商家端 + 后端
     └── backend/                 # 后端（已实现 MVP，app 分支产物）

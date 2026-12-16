@@ -23,7 +23,7 @@ def test_simple_codes_lifecycle_and_uncertain_recovery(env, monkeypatch):
     monkeypatch.setattr('somnia.routers.merchant_checkout.VmqAdmin', Admin)
     path = '/api/v1/merchant/payment-codes'
     codes = {'wechatImage': base64.b64encode(b'wx').decode(), 'alipayImage': base64.b64encode(b'ali').decode()}
-    assert client.put(path, headers=manager, json={'wechatImage': codes['wechatImage']}).status_code == 400
+    assert client.put(path, headers=manager, json={}).status_code == 400
     result = client.put(path, headers=manager, json=codes)
     assert result.status_code == 200 and result.json()['data']['paymentMode'] == 'vmq'
     assert all(x not in result.text for x in ('secret', 'password', 'verified-account'))
@@ -41,6 +41,42 @@ def test_simple_codes_lifecycle_and_uncertain_recovery(env, monkeypatch):
     assert client.put(path, headers=manager, json=codes).status_code == 409
     assert client.put('/api/v1/merchant/vmq/settings', headers=manager, json={'baseUrl': 'http://x', 'callbackBaseUrl': 'http://y', 'accountId': 'new', 'secret': 'x'}).status_code == 409
     assert 'verified-account' not in client.get('/api/v1/merchant/vmq/settings', headers=manager).text
+
+
+def test_wechat_only_configuration_and_checkout(env, monkeypatch):
+    client, manager, _ = env
+    monkeypatch.delenv('SOMNIA_VMQ_ALIPAY_SHA256')
+    calls = []
+    class Admin:
+        def __init__(self, *_): pass
+        def sync_codes(self, user, password, wx, ali, digests):
+            calls.append(digests)
+            assert digests == (hashlib.sha256(b'wxp://code').hexdigest(), None)
+    monkeypatch.setattr('somnia.routers.merchant_checkout.VmqAdmin', Admin)
+    path = '/api/v1/merchant/payment-codes'
+    image = base64.b64encode(b'wx-image').decode()
+    assert client.put(path, headers=manager, json={'wechatImage': image}).json()['data'] == {
+        'wechatVerified': True, 'alipayVerified': False, 'paymentMode': 'vmq'}
+    assert client.put(path, headers=manager, json={}).status_code == 200
+    assert client.get(path, headers=manager).json()['data']['alipayVerified'] is False
+    customer = {'Authorization': 'Bearer ' + client.post('/api/v1/sessions', json={'tableCode': 't-a1b2c3'}).json()['data']['tableToken']}
+    client.post('/api/v1/orders', headers=customer, json={'items': [{'dishId': 'd3001', 'skuId': 'd3001-bland', 'quantity': 1, 'confirmedPrice': 500}]})
+    table = client.get('/api/v1/merchant/tables', headers=manager).json()['data']['list'][0]
+    checkout_path = '/api/v1/merchant/tables/' + table['id'] + '/checkout'
+    assert client.get(checkout_path, headers=manager).json()['data']['channels'] == [1]
+    assert client.post(checkout_path, headers=manager, json={'channel': 2}).status_code == 409
+    item = client.post(checkout_path, headers=manager, json={'channel': 1}).json()['data']
+    assert item['state'] == 'waiting'
+    assert client.get('/api/v1/merchant/checkouts/' + item['id'] + '/code-image', headers=manager).json()['data']['image'] == image
+
+
+def test_unverified_channel_upload_does_not_enable_payments(env, monkeypatch):
+    client, manager, _ = env
+    monkeypatch.delenv('SOMNIA_VMQ_ALIPAY_SHA256')
+    result = client.put('/api/v1/merchant/payment-codes', headers=manager,
+                        json={'alipayImage': base64.b64encode(b'ali').decode()})
+    assert result.status_code == 409
+    assert not db.query_one("SELECT 1 FROM vmq_settings WHERE store_id='s01'")
 
 
 def test_deployment_required_and_retired_account_blocked(env, monkeypatch):

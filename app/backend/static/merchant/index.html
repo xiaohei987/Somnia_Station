@@ -11,7 +11,14 @@
 <link rel="manifest" href="/static/merchant.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="icon" href="/static/icons/favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="/static/merchant/style.css?v=37">
+<link id="workbenchTheme" rel="stylesheet" href="/static/merchant/style.css?v=37">
+<script>
+if (/SomniaStationApp\//.test(navigator.userAgent)) {
+  document.documentElement.classList.add('station-app');
+  document.getElementById('workbenchTheme').href = '/static/merchant/android.css?v=3';
+  document.querySelector('meta[name="theme-color"]').content = '#ffffff';
+}
+</script>
 </head>
 <body>
 <div id="app">
@@ -19,7 +26,7 @@
 </div>
 <div id="toast"></div>
 <div id="mask" class="mask"></div>
-<script src="/static/merchant/app.js?v=54"></script>
-<script src="/static/pwa.js?v=30" data-mode="merchant" defer></script>
+<script src="/static/merchant/app.js?v=63"></script>
+<script src="/static/pwa.js?v=31" data-mode="merchant" defer></script>
 </body>
 </html>

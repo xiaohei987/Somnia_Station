@@ -36,19 +36,24 @@ def test_order_actions_across_merchant_sessions():
                         'items':[{'dishId':'d3001','skuId':'d3001-mid','quantity':1, 'confirmedPrice': 500}], 'clientOrderNo':key})
                     assert r.ok, r.text()
                     return r.json()['data']
-                rejected = create('reject-acceptance'); completed = create('complete-acceptance')
+                completed = create('complete-acceptance')
                 pages = [ctx.new_page() for ctx in contexts]
                 for page in pages:
                     page.goto(base + '/m/'); page.locator('#username').fill('manager'); page.locator('#password').fill('manager123')
                     page.locator('#doLogin').click(); page.locator('#logoutBtn').wait_for()
                 first, second = pages
+                rejected = create('reject-acceptance-no-reason')
                 reject_button = first.locator('[data-act=reject][data-id="' + rejected['orderId'] + '"]')
                 reject_button.click()
                 first.locator('.sheet.show [data-reason="其他"]').click()
                 first.locator('.sheet.show #confirmReject').click()
-                first.get_by_text('请填写拒单原因').wait_for()
+                first.get_by_text('已拒单').wait_for()
                 current = contexts[0].request.get(base + '/api/v1/orders/' + rejected['orderId'], headers=customer).json()['data']
-                assert current['status'] == 'pending_accept'
+                assert current['status'] == 'cancelled' and current['rejectReason'] == ''
+                rejected = create('reject-acceptance-with-reason')
+                first.locator('#refreshOrders').click()
+                first.locator('[data-act=reject][data-id="' + rejected['orderId'] + '"]').click()
+                first.locator('.sheet.show [data-reason="其他"]').click()
                 first.locator('.sheet.show #rejectOther').fill('验收缺货')
                 first.locator('.sheet.show #confirmReject').click()
                 first.get_by_text('已拒单').wait_for()

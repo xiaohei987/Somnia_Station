@@ -6,15 +6,25 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputApk,
     [string]$TrustedCaFile = '',
     [string]$TrustedDomain = '',
+    [string]$CertSha256 = '',
     [string]$ServerBase = 'https://10.96.175.252:8000',
+    [ValidateSet('stable', 'beta')][string]$UpdateChannel = 'stable',
+    [string]$UpdateServiceBase = 'https://123.207.16.185',
+    [ValidateRange(0, 2000000000)][int]$VersionCode = 0,
+    [string]$VersionName = '',
     [switch]$Debuggable
 )
 $ErrorActionPreference = 'Stop'
+if (($VersionCode -gt 0) -ne [bool]$VersionName) { throw 'Provide both VersionCode and VersionName, or neither.' }
+if ($VersionName -and $VersionName -notmatch '^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$') { throw 'Invalid VersionName.' }
 if (-not $env:SOMNIA_APK_STORE_PASSWORD -or -not $env:SOMNIA_APK_KEY_PASSWORD) { throw 'Set signing passwords in the process environment.' }
 if ([bool]$TrustedCaFile -ne [bool]$TrustedDomain) { throw 'Provide both TrustedCaFile and TrustedDomain, or neither.' }
 if ($TrustedDomain -and $TrustedDomain -notmatch '^[A-Za-z0-9.-]+$') { throw 'Invalid trusted domain.' }
+if ($CertSha256 -and $CertSha256 -notmatch '^[0-9a-f]{64}$') { throw 'CertSha256 must be 64 hex characters.' }
 $serverUri = $null
 if (-not [Uri]::TryCreate($ServerBase, [UriKind]::Absolute, [ref]$serverUri) -or $serverUri.Scheme -ne 'https' -or $serverUri.UserInfo -or $serverUri.AbsolutePath -ne '/' -or $serverUri.Query -or $serverUri.Fragment) { throw 'ServerBase must be a trusted HTTPS origin.' }
+$updateUri = $null
+if (-not [Uri]::TryCreate($UpdateServiceBase, [UriKind]::Absolute, [ref]$updateUri) -or $updateUri.Scheme -ne 'https' -or $updateUri.UserInfo -or $updateUri.AbsolutePath -ne '/' -or $updateUri.Query -or $updateUri.Fragment) { throw 'UpdateServiceBase must be a trusted HTTPS origin.' }
 $source = Join-Path $PSScriptRoot 'app'
 $buildTools = Join-Path $AndroidSdk 'build-tools/34.0.0'
 $androidJar = Join-Path $AndroidSdk 'platforms/android-34/android.jar'
@@ -23,9 +33,13 @@ $javac = Join-Path $JavaHome 'bin/javac.exe'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('somnia-apk-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path "$tmp/res", "$tmp/gen", "$tmp/classes", "$tmp/dex" | Out-Null
 Copy-Item -Path "$source/res/*" -Destination "$tmp/res" -Recurse -Force
-$serverXml = '<?xml version="1.0" encoding="utf-8"?><resources><string name="default_server_base">' + [Security.SecurityElement]::Escape($ServerBase.TrimEnd('/')) + '</string></resources>'
+$serverXml = '<?xml version="1.0" encoding="utf-8"?><resources><string name="default_server_base">' + [Security.SecurityElement]::Escape($ServerBase.TrimEnd('/')) + '</string><string name="default_server_cert_sha256">' + [Security.SecurityElement]::Escape($CertSha256.ToLowerInvariant()) + '</string><string name="update_service_base">' + [Security.SecurityElement]::Escape($UpdateServiceBase.TrimEnd('/')) + '</string><string name="update_channel">' + $UpdateChannel + '</string></resources>'
 [IO.File]::WriteAllText("$tmp/res/values/strings.xml", $serverXml, [Text.UTF8Encoding]::new($false))
-$manifest = Get-Content -LiteralPath "$source/AndroidManifest.xml" -Raw
+$manifest = Get-Content -LiteralPath "$source/AndroidManifest.xml" -Raw -Encoding UTF8
+if ($VersionCode -gt 0) {
+    $manifest = [regex]::Replace($manifest, 'android:versionCode="\d+"', 'android:versionCode="' + $VersionCode + '"')
+    $manifest = [regex]::Replace($manifest, 'android:versionName="[^"]*"', 'android:versionName="' + $VersionName + '"')
+}
 if ($Debuggable) { $manifest = $manifest.Replace('<application', '<application android:debuggable="true"') }
 if ($TrustedCaFile) {
     New-Item -ItemType Directory -Force -Path "$tmp/res/raw", "$tmp/res/xml" | Out-Null
@@ -46,6 +60,7 @@ $classes = @(Get-ChildItem "$tmp/classes" -Filter '*.class' -Recurse | ForEach-O
 & $java -cp "$buildTools/lib/d8.jar" com.android.tools.r8.D8 --lib $androidJar --min-api 23 --output "$tmp/dex" $classes
 if ($LASTEXITCODE -ne 0) { throw 'DEX compilation failed.' }
 Copy-Item -LiteralPath "$tmp/base.apk" -Destination "$tmp/unsigned.apk"
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::Open("$tmp/unsigned.apk", [IO.Compression.ZipArchiveMode]::Update)
 try { [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$tmp/dex/classes.dex", 'classes.dex') | Out-Null } finally { $zip.Dispose() }

@@ -60,3 +60,12 @@ def token_secret() -> str:
 
 MERCHANT_SESSION_IDLE_DAYS = int(os.environ.get("SOMNIA_MERCHANT_IDLE_DAYS", "30"))
 MERCHANT_SESSION_ABSOLUTE_DAYS = int(os.environ.get("SOMNIA_MERCHANT_ABSOLUTE_DAYS", "90"))
+
+# ---- 商家 App 更新服务（F-M015）----
+# 公开 Release 仓库 owner/repo；APK 与 update.json 由发布流程上传到 Gitee。
+APP_UPDATE_REPO = os.environ.get("SOMNIA_APP_UPDATE_REPO", "xiaoheiyaya/somnia_-station").strip()
+# 进程内缓存秒数；上游失败时最多返回该时长内的旧缓存（默认 24 小时）。
+APP_UPDATE_CACHE_TTL_SECONDS = int(os.environ.get("SOMNIA_APP_UPDATE_CACHE_TTL", "300"))
+APP_UPDATE_STALE_SECONDS = int(os.environ.get("SOMNIA_APP_UPDATE_STALE_TTL", str(24 * 3600)))
+# 关闭后接口返回“暂无可用版本”，用于紧急停止新提示。
+APP_UPDATE_ENABLED = os.environ.get("SOMNIA_APP_UPDATE_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")

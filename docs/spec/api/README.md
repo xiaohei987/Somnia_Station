@@ -51,6 +51,7 @@
 | 1006 | 409 | 状态不允许该操作 | 已完成订单再次接单 |
 | 1007 | 429 | 操作过于频繁 | 呼叫服务 60s 冷却 |
 | 1008 | 409 | 确认价格不一致 | 重新同步菜单并确认新价格 |
+| 5020 | 503 | 更新服务上游不可用 | Gitee 不可达、超时或 `update.json` 不符合契约；App 提示检查失败 |
 | 5000 | 500 | 服务器内部错误 | 未捕获异常（服务端日志有堆栈） |
 
 ## 4. 接口索引
@@ -146,6 +147,12 @@
 | --- | --- | --- |
 | POST | `/merchant/test-tools/operations` | 测试员（隔离测试门店） |
 | GET | `/merchant/test-tools/operations/{requestId}` | 测试员（隔离测试门店） |
+
+### 4.10 商家 App 更新 → [backend-app-update.md](backend-app-update.md)
+
+| 方法 | 路径 | 鉴权 |
+| --- | --- | --- |
+| GET | `/app/update?channel=stable\|beta` | —（公开只读） |
 
 ## 5. 订单状态机（服务端强制）
 

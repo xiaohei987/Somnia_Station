@@ -31,6 +31,7 @@
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths + '</svg>';
   }
+  var inApp = document.documentElement.classList.contains('station-app');
   var ICONS = {
     orders: icon('<path d="M7 3h10a1 1 0 0 1 1 1v16l-3-2-3 2-3-2-3 2V4a1 1 0 0 1 1-1Z"/>' +
       '<path d="M9 8h6M9 12h6"/>'),
@@ -97,6 +98,7 @@
     callBusy: {},
     vmqStatus: 'checking',
     vmqMessage: '',
+    vmqLocalUp: false,
     vmqCheckedAt: 0,
     vmqLoading: false,
     listenerCheckedAt: 0,
@@ -394,14 +396,16 @@
   /* ---------------- 登录 ---------------- */
   function renderLogin(message) {
     stopPolling();
-    $app.innerHTML = '' +
-      '<div class="login">' +
-        '<div class="login-mark" aria-hidden="true">S</div><div class="login-eyebrow">SOMNIA STATION</div><h2>欢迎回来</h2>' +
-        '<p>Somnia Station · 堂食扫码点餐<br>更换访问地址或端口、清除浏览器数据后需要重新登录。</p>' +
+    var fields =
         (message ? '<div class="card form-error" role="alert">' + esc(message) + '</div>' : '') +
         '<div class="field"><label for="username">账号</label><input id="username" autocomplete="username" placeholder="请输入账号"></div>' +
         '<div class="field"><label for="password">密码</label><input id="password" type="password" autocomplete="current-password" placeholder="请输入密码"></div>' +
-        '<button class="btn-block" id="doLogin">登录</button>' +
+        '<button class="btn-block" id="doLogin">登录</button>';
+    $app.innerHTML = inApp ? window.StationLayout.login(fields) :
+      '<div class="login">' +
+        '<div class="login-mark" aria-hidden="true">S</div><div class="login-eyebrow">SOMNIA STATION</div><h2>欢迎回来</h2>' +
+        '<p>Somnia Station · 堂食扫码点餐<br>更换访问地址或端口、清除浏览器数据后需要重新登录。</p>' +
+        fields +
         '<p class="muted" style="margin-top:20px;text-align:center">测试员：test / test123? · 演示账号：manager / manager123</p>' +
       '</div>';
     document.getElementById('doLogin').onclick = doLogin;
@@ -493,43 +497,49 @@
 
   function shell(content) {
     var tabs = tabsFor();
-    var pending = (state.counts.pending_accept || 0);
-    var html = '' +
-      '<header class="topbar"><div class="topbar-inner">' +
-        '<div class="meta"><h1>' + esc(state.store ? state.store.name : '门店') + '</h1>' +
-        '<div class="sub">' + esc(state.user ? state.user.displayName : '') + ' · ' +
-        (state.user && state.user.isTester ? '测试员 · 测试环境' : '商家') + '</div></div>' +
-        '<button class="pill ' + (pending ? 'alert' : '') + '" id="pendingPill">待接单 ' + pending + '</button>' +
-        '<button class="pill" id="logoutBtn">退出</button>' +
-      '</div></header>' + content +
-      '<nav class="tabbar" aria-label="主导航"><div class="tabbar-inner">' + tabs.map(function (tab) {
-        var callsPending = state.callIds ? Object.keys(state.callIds).length : 0;
-        var badge = tab.key === 'orders' ? '<b class="dot" data-order-badge' + (pending ? '' : ' hidden') + '>' + pending + '</b>' :
-          tab.key === 'calls' ? '<b class="dot" data-call-badge' + (callsPending ? '' : ' hidden') + '>' + callsPending + '</b>' : '';
-        return '<button data-view="' + tab.key + '" aria-current="' + (state.view === tab.key ? 'page' : 'false') + '" class="' + (state.view === tab.key ? 'active' : '') + '">' +
-          badge + '<span class="ic">' + tab.ic + '</span><span>' + tab.label + '</span></button>';
-      }).join('') + '</div></nav>';
-    $app.innerHTML = html;
+    var heading;
+    if (inApp) {
+      heading = window.StationLayout.shell($app, content, tabs, state, esc);
+    } else {
+      var pending = (state.counts.pending_accept || 0);
+      var html = '' +
+        '<header class="topbar"><div class="topbar-inner">' +
+          '<div class="meta"><h1>' + esc(state.store ? state.store.name : '门店') + '</h1>' +
+          '<div class="sub">' + esc(state.user ? state.user.displayName : '') + ' · ' +
+          (state.user && state.user.isTester ? '测试员 · 测试环境' : '商家') + '</div></div>' +
+          '<button class="pill ' + (pending ? 'alert' : '') + '" id="pendingPill">待接单 ' + pending + '</button>' +
+          '<button class="pill" id="logoutBtn">退出</button>' +
+        '</div></header>' + content +
+        '<nav class="tabbar" aria-label="主导航"><div class="tabbar-inner">' + tabs.map(function (tab) {
+          var callsPending = state.callIds ? Object.keys(state.callIds).length : 0;
+          var badge = tab.key === 'orders' ? '<b class="dot" data-order-badge' + (pending ? '' : ' hidden') + '>' + pending + '</b>' :
+            tab.key === 'calls' ? '<b class="dot" data-call-badge' + (callsPending ? '' : ' hidden') + '>' + callsPending + '</b>' : '';
+          return '<button data-view="' + tab.key + '" aria-current="' + (state.view === tab.key ? 'page' : 'false') + '" class="' + (state.view === tab.key ? 'active' : '') + '">' +
+            badge + '<span class="ic">' + tab.ic + '</span><span>' + tab.label + '</span></button>';
+        }).join('') + '</div></nav>';
+      $app.innerHTML = html;
 
-    var page = $app.querySelector('.page');
-    if (page) {
-      var titles = { orders: '订单', dishes: '菜品', tables: '桌台', calls: '服务呼叫', stats: '营业统计', settings: '设置', test: '测试工具' };
-      var descriptions = { orders: '及时处理每一笔订单', dishes: '管理菜品与供应状态', tables: '查看桌台使用情况', calls: '及时响应顾客需求', stats: '掌握门店经营情况', settings: '管理门店基本信息', test: '生成和检查隔离测试数据' };
-      var heading = document.createElement('div');
-      heading.className = 'page-heading';
-      heading.innerHTML = '<div><h2>' + titles[state.view] + '</h2><p>' + descriptions[state.view] + '</p></div>';
-      page.insertBefore(heading, page.firstChild);
-      if (state.view === 'orders') { heading.appendChild(document.getElementById('refreshOrders')); }
-      if (state.view === 'calls') {
-        var vmqIndicator = document.createElement('button');
-        vmqIndicator.type = 'button';
-        vmqIndicator.id = 'vmqIndicator';
-        vmqIndicator.setAttribute('aria-live', 'polite');
-        vmqIndicator.setAttribute('role', 'switch');
-        vmqIndicator.onclick = toggleListener;
-        heading.appendChild(vmqIndicator);
-        updateVmqIndicator();
+      var page = $app.querySelector('.page');
+      if (page) {
+        var titles = { orders: '订单', dishes: '菜品', tables: '桌台', calls: '服务呼叫', stats: '营业统计', settings: '设置', test: '测试工具' };
+        var descriptions = { orders: '及时处理每一笔订单', dishes: '管理菜品与供应状态', tables: '查看桌台使用情况', calls: '及时响应顾客需求', stats: '掌握门店经营情况', settings: '管理门店基本信息', test: '生成和检查隔离测试数据' };
+        heading = document.createElement('div');
+        heading.className = 'page-heading';
+        heading.innerHTML = '<div><h2>' + titles[state.view] + '</h2><p>' + descriptions[state.view] + '</p></div>';
+        page.insertBefore(heading, page.firstChild);
+        if (state.view === 'orders') { heading.appendChild(document.getElementById('refreshOrders')); }
       }
+    }
+
+    if (heading && state.view === 'calls') {
+      var vmqIndicator = document.createElement('button');
+      vmqIndicator.type = 'button';
+      vmqIndicator.id = 'vmqIndicator';
+      vmqIndicator.setAttribute('aria-live', 'polite');
+      vmqIndicator.setAttribute('role', 'switch');
+      vmqIndicator.onclick = toggleListener;
+      heading.appendChild(vmqIndicator);
+      updateVmqIndicator();
     }
 
     document.getElementById('logoutBtn').onclick = function () { logout(); };
@@ -538,6 +548,7 @@
     };
     Array.prototype.forEach.call($app.querySelectorAll('.tabbar button'), function (button) {
       button.onclick = function () {
+        if (inApp) { window.scrollTo(0, 0); }
         state.view = button.getAttribute('data-view');
         render();
         loadView();
@@ -810,7 +821,8 @@
     var segHtml = ORDER_TABS.map(function (tab) {
       var count = tab.key === 'pending_all' ? (counts.pendingTotal || 0) : (counts[tab.key] || 0);
       return '<button data-tab="' + tab.key + '" aria-pressed="' + (state.orderTab === tab.key) + '" class="' + (state.orderTab === tab.key ? 'active' : '') + '">' +
-        tab.label + (count ? ' ' + count : '') + '</button>';
+        (inApp ? '<b data-metric="' + (tab.key === 'pending_all' ? 'pendingTotal' : tab.key) + '">' + count + '</b><span>' + tab.label + '</span>'
+          : tab.label + (count ? ' ' + count : '')) + '</button>';
     }).join('');
     var body = state.orders.map(orderCard).join('');
     if (!state.orderLoaded && state.orderLoading) { body = '<div class="empty" role="status">正在加载订单…</div>'; }
@@ -974,9 +986,9 @@
     });
     sheet.querySelector('#confirmReject').onclick = function () {
       var other = (sheet.querySelector('#rejectOther').value || '').trim();
-      if (chosen === '其他' && !other) { toast('请填写拒单原因'); return; }
-      var reason = other || chosen;
-      if (!reason || reason.length > 100 || state.orderBusy[orderId]) { return; }
+      // 原因选填：选择「其他」时留空也允许直接拒单
+      var reason = other || (chosen === '其他' ? '' : chosen);
+      if (reason.length > 100 || state.orderBusy[orderId]) { return; }
       this.disabled = true;
       submitOrderAction(orderId, 'reject', reason);
     };
@@ -1354,7 +1366,7 @@
       '<div class="field"><label>价格（元）*</label><input id="dishPrice" type="number" step="0.01" min="0" value="' +
         (editing ? (dish.price / 100).toFixed(2) : '') + '"></div>' +
       '<div class="field"><label>分类 *</label><select id="dishCategory">' + categoryOptions + '</select></div>' +
-      '<div class="field"><label>描述</label><textarea id="dishDesc" maxlength="500">' + esc(editing ? dish.description : '') + '</textarea></div>' +
+      '<div class="field"><label>描述</label><textarea id="dishDesc">' + esc(editing ? dish.description : '') + '</textarea></div>' +
       '<section class="field" aria-label="菜品规格"><h4>菜品规格（可选）</h4><div id="specEditor"></div></section>' +
       '<div class="field"><label>图片（可选，JPEG/PNG/WebP/GIF）</label><div id="dishImageArea" class="dish-image-area"></div></div>' +
       '<button class="btn-block" id="saveDish">保存</button>' +
@@ -1422,7 +1434,6 @@
       if (uploading) { toast('图片上传中，请稍候'); return; }
       if (!name || name.length > 60) { toast('菜品名称须为 1 至 60 个字'); return; }
       if (!categoryId) { toast('请选择分类'); return; }
-      if (description.length > 500) { toast('描述不能超过 500 个字'); return; }
       if (!/^\d+(\.\d{1,2})?$/.test(priceText)) { toast('请输入非负价格，最多两位小数'); return; }
       var parts = priceText.split('.');
       var cents = Number(parts[0]) * 100 + Number(((parts[1] || '') + '00').slice(0, 2));
@@ -1584,10 +1595,38 @@
       var current = { url: data.url, base: data.baseUsed, code: data.tableCode };
       var pngGeneration = 0;
       var pngObjectUrl = null;
+      var pngBlob = null;
+      var bridgeSave = window.SomniaApp && typeof window.SomniaApp.saveBase64 === 'function';
+
+      function pngFilename() { return 'table-' + current.code + '.png'; }
+
+      // 商家 App 的 WebView 不处理 <a download>/blob 链接（点击静默无效）：
+      // 有原生桥（window.SomniaApp）时交给原生写入系统「下载」，否则维持浏览器下载行为。
+      function savePngFile() {
+        var png = sheet.querySelector('#savePng');
+        var filename = pngFilename();
+        if (bridgeSave) {
+          if (!pngBlob) { toast('二维码还在准备中，请稍候再试'); return; }
+          var reader = new FileReader();
+          reader.onload = function () {
+            try { window.SomniaApp.saveBase64(String(reader.result), filename); }
+            catch (error) { toast('保存失败，请重试'); }
+          };
+          reader.onerror = function () { toast('二维码下载暂不可用'); };
+          reader.readAsDataURL(pngBlob);
+          return;
+        }
+        if (!pngBlob) { return; }
+        if (pngObjectUrl) { URL.revokeObjectURL(pngObjectUrl); pngObjectUrl = null; }
+        pngObjectUrl = URL.createObjectURL(pngBlob);
+        png.setAttribute('href', pngObjectUrl);
+        png.setAttribute('download', filename);
+      }
 
       function refreshPng() {
         var png = sheet.querySelector('#savePng');
         var generation = ++pngGeneration;
+        pngBlob = null;
         png.removeAttribute('href');
         if (pngObjectUrl) { URL.revokeObjectURL(pngObjectUrl); pngObjectUrl = null; }
         api('/auth/merchant/me').then(function () {
@@ -1595,11 +1634,17 @@
         })
           .then(function (response) { if (!response.ok) { throw new Error('下载失败'); } return response.blob(); })
           .then(function (blob) {
-            if (sheet === sheetNode && generation === pngGeneration) { pngObjectUrl = URL.createObjectURL(blob); png.href = pngObjectUrl; }
+            if (sheet === sheetNode && generation === pngGeneration) {
+              pngBlob = blob;
+              if (!bridgeSave) { savePngFile(); }
+            }
           }).catch(function () { toast('二维码下载暂不可用'); });
-        png.setAttribute('download', 'table-' + current.code + '.png');
+        png.setAttribute('download', pngFilename());
       }
       refreshPng();
+      sheet.querySelector('#savePng').addEventListener('click', function (event) {
+        if (bridgeSave) { event.preventDefault(); savePngFile(); }
+      });
 
       sheet.querySelector('#regenerateQr').onclick = function () {
         if (!window.confirm('更换后旧二维码立即失效，已打印的二维码也不能再使用。确认更换？')) { return; }
@@ -1629,7 +1674,15 @@
           }).finally(function () { button.disabled = false; });
       };
 
-      sheet.querySelector('#openUrl').onclick = function () { if (current.url) { window.open(current.url, '_blank'); } };
+      sheet.querySelector('#openUrl').onclick = function () {
+        if (!current.url) { return; }
+        if (window.SomniaApp && typeof window.SomniaApp.openExternal === 'function') {
+          // 商家 App：交给系统浏览器新开，避免 WebView 把工作台页面替换掉
+          window.SomniaApp.openExternal(current.url);
+          return;
+        }
+        window.open(current.url, '_blank');
+      };
     }).catch(function (error) { toast(error.message); });
   }
 
@@ -1683,10 +1736,16 @@
     if (!indicator) { return; }
     var isTester = state.user && state.user.isTester;
     var isApp = /SomniaStationApp\//.test(navigator.userAgent);
-    var label = state.vmqStatus === 'checking' ? '监听检查中' : state.vmqStatus === 'online' ? '监听已开启' : '监听未开启';
+    // 开关位置跟随本机监听的实际启用状态（点下去做什么就显示什么）；
+    // 「监听已开启」仅在服务端整体在线时显示（F-M012），本机已开启但服务端异常时单独可见（ADR-0004）。
+    var switchOn = !!state.vmqLocalUp;
+    var label = state.vmqStatus === 'checking' ? '监听检查中'
+      : state.vmqStatus === 'online' ? '监听已开启'
+      : switchOn ? '本机已开启 · 服务不可用'
+      : '监听未开启';
     indicator.className = 'vmq-indicator vmq-' + state.vmqStatus;
     indicator.innerHTML = '<span class="vmq-dot" aria-hidden="true"></span>' + esc(label);
-    indicator.setAttribute('aria-checked', state.vmqStatus === 'online' ? 'true' : 'false');
+    indicator.setAttribute('aria-checked', switchOn ? 'true' : 'false');
     indicator.setAttribute('aria-label', label + (state.vmqMessage ? '，' + state.vmqMessage : ''));
     indicator.title = state.vmqMessage || label;
     // 不用原生 disabled：禁用时仍保留可点击，点击后弹提示说明原因，避免"点了没反应"。
@@ -1700,10 +1759,12 @@
     var reasons = {unpaired: '本机尚未授权，请开启监听。', offline: '设备离线或心跳已过期，请检查网络和后台运行。',
       vmq_unavailable: 'Vmq 未连接，请检查服务配置。', review: '存在待核对线索，请先核对。', test_store: '测试环境不支持真实收款监听。'};
     state.vmqStatus = 'offline';
-    if (!listenerLocal.enabled) state.vmqMessage = '本机监听未开启。';
+    // 开关位置=本机监听启用且系统监听在连；review/授权失效/服务端异常在提示中分别可见
+    state.vmqLocalUp = !!(listenerLocal.enabled && listenerLocal.permission && listenerLocal.connected);
+    if (listenerLocal.review) state.vmqMessage = '本机上传已暂停。请在设置页核对并恢复。';
+    else if (!listenerLocal.enabled) state.vmqMessage = '本机监听未开启。';
     else if (!listenerLocal.permission) state.vmqMessage = '通知读取权限未开启，请在系统设置中授权。';
     else if (!listenerLocal.connected) state.vmqMessage = '系统监听未连接，请检查后台运行限制。';
-    else if (listenerLocal.review) state.vmqMessage = '本机上传已暂停；请在设置页核对并恢复。';
     else if (!listenerLocal.deviceId || listenerLocal.deviceId !== listenerServer.deviceId) state.vmqMessage = '本机授权已失效，请关闭后重新开启。';
     else if (listenerServer.state !== 'online') state.vmqMessage = reasons[listenerServer.state] || '监听状态不可用。';
     else { state.vmqStatus = 'online'; state.vmqMessage = ''; }
@@ -1731,17 +1792,17 @@
     if (listenerAuthorizing) { toast('正在授权本机监听，请稍候。'); return; }
     if (window.location.protocol !== 'https:') { state.vmqMessage = '请使用可信 HTTPS 地址连接商家 App。'; updateVmqIndicator(); toast(state.vmqMessage); return; }
     if (!listenerLocal) { loadVmqStatus(); return; }
-    if (listenerLocal.enabled) { nativeListenerCommand('disable'); }
+    if (state.vmqLocalUp) { nativeListenerCommand('disable'); }
     else { nativeListenerCommand('enable'); }
     window.setTimeout(loadVmqStatus, 1000);
   }
   function loadVmqStatus() {
-    if (state.user && state.user.isTester) { state.vmqStatus = 'offline'; state.vmqMessage = '测试环境不支持真实收款监听。'; updateVmqIndicator(); return; }
+    if (state.user && state.user.isTester) { state.vmqStatus = 'offline'; state.vmqLocalUp = false; state.vmqMessage = '测试环境不支持真实收款监听。'; updateVmqIndicator(); return; }
     if (!/SomniaStationApp\//.test(navigator.userAgent) || window.location.protocol !== 'https:') {
-      state.vmqStatus = 'offline'; state.vmqMessage = window.location.protocol !== 'https:' ? '请使用可信 HTTPS 地址连接商家 App。' : '请在 Android 商家 App 中开启本机监听。'; updateVmqIndicator(); return;
+      state.vmqStatus = 'offline'; state.vmqLocalUp = false; state.vmqMessage = window.location.protocol !== 'https:' ? '请使用可信 HTTPS 地址连接商家 App。' : '请在 Android 商家 App 中开启本机监听。'; updateVmqIndicator(); return;
     }
     if (state.vmqLoading) return;
-    state.vmqLoading = true; state.vmqStatus = 'checking'; listenerLocal = null; listenerServer = null; updateVmqIndicator();
+    state.vmqLoading = true; state.vmqStatus = 'checking'; state.vmqLocalUp = false; listenerLocal = null; listenerServer = null; updateVmqIndicator();
     nativeListenerCommand('status');
     api('/merchant/payment-listener/status').then(function (data) { listenerServer = data; evaluateListenerStatus(); })
       .catch(function () { state.vmqStatus = 'offline'; state.vmqMessage = '后端不可达，请检查网络。'; updateVmqIndicator(); })
@@ -2111,24 +2172,53 @@
         '<button class="btn-block" id="saveStore"' + (state.storeSaving ? ' disabled' : '') + '>' + (state.storeSaving ? '保存中…' : '保存门店设置') + '</button>' +
       '</section>' +
       '<section class="card settings-card" aria-labelledby="settingsAlertsTitle">' +
-        '<h3 id="settingsAlertsTitle" class="settings-card-title">订单与呼叫提醒</h3>' +
+        '<h3 id="settingsAlertsTitle" class="settings-card-title">' + (inApp ? icon('<path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3ZM10 20q2 2 4 0"/>') : '') + '订单与呼叫提醒</h3>' +
         '<p>勿扰关闭本机声音和振动，订单和呼叫的提示及数量仍会更新。</p>' +
         '<button class="btn-line" id="muteAlerts" type="button" aria-pressed="' + (state.muted ? 'true' : 'false') + '">勿扰：' + (state.muted ? '已开启' : '已关闭') + '</button>' +
         '<p class="muted">声音和振动还受浏览器、系统权限及设备设置影响，请在实际设备上检查。</p>' +
       '</section>' +
       '<section class="card settings-card" aria-labelledby="settingsPaymentTitle">' +
         '<h3 id="settingsPaymentTitle" class="settings-card-title">' + icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/>') + '收款设置</h3>' +
-        '<p class="muted">上传无金额收款码；首次需上传两张，之后可单独更换。</p>' +
+        '<p class="muted">上传微信或支付宝的无金额收款码，至少一种即可；只启用已配置的渠道。</p>' +
         (isTester ? '<p role="status">测试环境不支持真实收款，以下操作不可用。</p>' : '') +
         '<div class="payment-row"><span class="payment-symbol wechat" aria-hidden="true">微</span><div class="payment-name">微信收款码 <span id="wxStatus">' + (isTester ? '（测试环境不可用）' : '（加载中）') + '</span><span class="payment-file" id="wxFile"></span></div><label class="payment-upload' + (isTester ? ' is-disabled' : '') + '" for="vmqWxImage">选择图片<input id="vmqWxImage" type="file" accept="image/*"' + (isTester ? ' disabled' : '') + '></label></div>' +
         '<div class="payment-row"><span class="payment-symbol alipay" aria-hidden="true">支</span><div class="payment-name">支付宝收款码 <span id="aliStatus">' + (isTester ? '（测试环境不可用）' : '（加载中）') + '</span><span class="payment-file" id="aliFile"></span></div><label class="payment-upload' + (isTester ? ' is-disabled' : '') + '" for="vmqAliImage">选择图片<input id="vmqAliImage" type="file" accept="image/*"' + (isTester ? ' disabled' : '') + '></label></div>' +
         '<p id="paymentResult" role="status"></p><button class="btn-block" id="savePayment"' + (isTester ? ' disabled' : '') + '>保存收款设置</button>' +
       '</section>' +
-      '<section class="card settings-card"><h3 class="settings-card-title">收款通知监听</h3><p id="listenerStatus">' + (isTester ? '测试环境不支持真实收款监听。' : '正在检查…') + '</p><p>请在 Android 商家 App 的呼叫页开启或关闭本机监听。</p><button class="btn-line" id="listenerRevoke"' + (isTester ? ' disabled' : '') + '>撤销设备</button><button class="btn-line" id="listenerReview"' + (isTester ? ' disabled' : '') + '>核对并恢复本机上传</button><button class="btn-line" id="listenerEvents"' + (isTester ? ' disabled' : '') + '>查看待核对线索</button><div id="listenerEventsList"></div></section>' +
+      '<section class="card settings-card"><h3 class="settings-card-title">' + (inApp ? icon('<path d="M2 12h5l3-8 4 16 3-8h5"/>') : '') + '收款通知监听</h3><p id="listenerStatus">' + (isTester ? '测试环境不支持真实收款监听。' : '正在检查…') + '</p><p>请在 Android 商家 App 的呼叫页开启或关闭本机监听。</p><button class="btn-line" id="listenerRevoke"' + (isTester ? ' disabled' : '') + '>撤销设备</button><button class="btn-line" id="listenerReview"' + (isTester ? ' disabled' : '') + '>核对并恢复本机上传</button><button class="btn-line" id="listenerEvents"' + (isTester ? ' disabled' : '') + '>查看待核对线索</button><div id="listenerEventsList"></div></section>' +
+      '<section class="card settings-card" id="appUpdateCard" style="display:none" aria-labelledby="settingsUpdateTitle">' +
+        '<h3 id="settingsUpdateTitle" class="settings-card-title">' + (inApp ? icon('<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/>') : '') + '应用版本</h3>' +
+        '<p>当前版本：<strong id="appVersionLabel">—</strong></p>' +
+        '<button class="btn-line" id="checkUpdate">检查更新</button>' +
+        '<p class="muted">更新由官方更新服务提供，下载与安装由 Android App 完成。</p>' +
+      '</section>' +
       '<p class="settings-save-hint">修改后顾客端下次请求可获取最新设置。</p></div>';
     shell(html);
     var retryStore = document.getElementById('retryStore');
     if (retryStore) { retryStore.onclick = loadView; }
+    try {
+      if (window.SomniaApp && typeof window.SomniaApp.checkUpdate === 'function') {
+        var updateCard = document.getElementById('appUpdateCard');
+        var versionLabel = document.getElementById('appVersionLabel');
+        var checkUpdateButton = document.getElementById('checkUpdate');
+        if (updateCard) { updateCard.style.display = ''; }
+        if (versionLabel) {
+          var version = typeof window.SomniaApp.appVersion === 'function' ? String(window.SomniaApp.appVersion() || '') : '';
+          versionLabel.textContent = version ? 'v' + version : '未知';
+        }
+        if (checkUpdateButton) {
+          checkUpdateButton.onclick = function () {
+            var button = this;
+            if (button.disabled) { return; }
+            button.disabled = true;
+            button.textContent = '正在检查…';
+            try { window.SomniaApp.checkUpdate(); toast('正在检查更新…'); }
+            catch (e) { toast('检查更新失败，请稍后重试'); }
+            setTimeout(function () { button.disabled = false; button.textContent = '检查更新'; }, 3000);
+          };
+        }
+      }
+    } catch (e) { /* 旧 APK 没有更新桥方法时保持隐藏 */ }
     document.getElementById('muteAlerts').onclick = function () {
       state.muted = !state.muted;
       this.setAttribute('aria-pressed', String(state.muted));
@@ -2357,6 +2447,7 @@
   function refreshCounts() {
     return api('/merchant/orders/summary').then(function (data) {
       state.counts = data;
+      if (inApp) { window.StationLayout.syncCounts(data); }
       var pending = data.pending_accept || 0;
       var pill = document.getElementById('pendingPill');
       if (pill) {
@@ -2589,8 +2680,23 @@
     });
   }
 
-  recoverJournal().then(boot).catch(function (error) {
-    $app.innerHTML = '<div class="login"><h2>暂时无法恢复登录</h2><p>' + esc(error.message) + '</p><button class="btn-block" id="retryJournal">重试</button></div>';
-    document.getElementById('retryJournal').onclick = function () { window.location.reload(); };
-  });
+  function startWorkbench() {
+    recoverJournal().then(boot).catch(function (error) {
+      $app.innerHTML = '<div class="login"><h2>暂时无法恢复登录</h2><p>' + esc(error.message) + '</p><button class="btn-block" id="retryJournal">重试</button></div>';
+      document.getElementById('retryJournal').onclick = function () { window.location.reload(); };
+    });
+  }
+  if (inApp) {
+    var layoutScript = document.createElement('script');
+    layoutScript.src = '/static/merchant/android.js?v=3';
+    layoutScript.onload = startWorkbench;
+    layoutScript.onerror = function () {
+      inApp = false;
+      document.getElementById('workbenchTheme').href = '/static/merchant/style.css?v=37';
+      startWorkbench();
+    };
+    document.head.appendChild(layoutScript);
+  } else {
+    startWorkbench();
+  }
 })();

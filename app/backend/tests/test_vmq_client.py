@@ -139,3 +139,18 @@ def test_sync_identity_mismatch_cannot_write_and_uncertain_write_is_distinguishe
     assert '/admin/saveSetting' not in calls
     with pytest.raises(VmqSyncUncertain):
         admin.sync_codes('admin', 'pass', b'image', None, (digest('wx-new'), digest('ali')))
+
+
+def test_single_channel_sync_preserves_disabled_channel(monkeypatch):
+    import hashlib
+    admin = VmqAdmin('http://vmq.local', 'key')
+    values = {'user': 'admin', 'pass': 'pass', 'notifyUrl': '', 'returnUrl': '', 'key': 'key',
+              'wxpay': 'wx-old', 'zfbpay': 'unconfigured', 'close': '5', 'payQf': '1'}
+    def post(path, params=None, image=None):
+        if path == '/admin/getSettings': return dict(values)
+        if path == '/deQrcode2': return 'wx-new'
+        if path == '/admin/saveSetting': values.update(params)
+    monkeypatch.setattr(admin, '_post', post)
+    result = admin.sync_codes('admin', 'pass', b'image', None,
+                              (hashlib.sha256(b'wx-new').hexdigest(), None))
+    assert result == {'wechat': 'wx-new', 'alipay': 'unconfigured'}

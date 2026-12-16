@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="default_server_base">https://10.96.175.252:8000</string></resources>
+<resources><string name="default_server_base">https://10.96.175.252:8000</string><string name="default_server_cert_sha256"></string><string name="update_service_base">https://123.207.16.185</string><string name="update_channel">stable</string></resources>

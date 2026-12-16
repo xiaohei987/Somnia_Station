@@ -1,11 +1,19 @@
 package com.somnia.station;
 
 import android.app.Notification;
+import android.app.NotificationManager;
+import android.content.ComponentName;
+import android.content.Context;
 import android.database.Cursor;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
@@ -13,58 +21,90 @@ import org.json.JSONObject;
 /** Android system listener. Raw notification contents are never persisted or uploaded. */
 public final class PaymentNotificationService extends NotificationListenerService {
     private ScheduledExecutorService worker;
+    private final Runnable syncTask = new Runnable() {
+        @Override public void run() { sync(); }
+    };
     private static volatile boolean connected;
     private static volatile PaymentNotificationService instance;
     static boolean isConnected() { return connected; }
+
+    static boolean hasNotificationAccess(Context context) {
+        ComponentName component = new ComponentName(context, PaymentNotificationService.class);
+        if (Build.VERSION.SDK_INT >= 27) {
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            return manager != null && manager.isNotificationListenerAccessGranted(component);
+        }
+        String enabled = Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
+        if (enabled == null) return false;
+        for (String name : enabled.split(":")) {
+            if (component.equals(ComponentName.unflattenFromString(name))) return true;
+        }
+        return false;
+    }
+
+    static void requestConnection(Context context) {
+        if (Build.VERSION.SDK_INT >= 24 && !isConnected() && hasNotificationAccess(context)) {
+            try { requestRebind(new ComponentName(context, PaymentNotificationService.class)); }
+            catch (SecurityException ignored) { /* Permission may have been revoked since the check. */ }
+        }
+    }
+
     static void syncNow() {
         PaymentNotificationService current = instance;
-        if (current != null && current.worker != null && !current.worker.isShutdown()) {
-            try { current.worker.execute(new Runnable() { @Override public void run() { current.sync(); } }); }
-            catch (java.util.concurrent.RejectedExecutionException ignored) { }
-        }
+        if (current != null) current.enqueue(current.syncTask);
     }
     private ListenerCredentials credentials;
     private ListenerQueue queue;
 
     @Override public void onCreate() {
-        super.onCreate(); instance = this; credentials = new ListenerCredentials(this); queue = new ListenerQueue(this);
+        super.onCreate();
+        ServerTrust.init(this);
+        credentials = new ListenerCredentials(this);
+        queue = new ListenerQueue(this);
+        worker = Executors.newSingleThreadScheduledExecutor();
+        worker.scheduleWithFixedDelay(syncTask, 30, 30, TimeUnit.SECONDS);
+        instance = this;
     }
+
     @Override public void onListenerConnected() {
-        super.onListenerConnected(); instance = this; connected = true;
-        ScheduledExecutorService pool = Executors.newSingleThreadScheduledExecutor();
-        try {
-            pool.scheduleWithFixedDelay(new Runnable() { @Override public void run() { sync(); } }, 0, 30, TimeUnit.SECONDS);
-        } catch (java.util.concurrent.RejectedExecutionException ignored) {
-            pool.shutdownNow();
-            connected = false;
-            return;
-        }
-        worker = pool;
+        super.onListenerConnected();
+        connected = true;
+        enqueue(syncTask);
     }
+
     @Override public void onListenerDisconnected() {
         connected = false;
-        instance = null;
         final String base = credentials.base(), token = credentials.token();
-        if (worker != null && !worker.isShutdown()) {
-            try {
-                worker.execute(new Runnable() { @Override public void run() {
-                    try { if (!token.isEmpty()) ListenerHttp.post(base, "/payment-listener/disconnect", token, new JSONObject()); }
+        if (!token.isEmpty()) {
+            enqueue(new Runnable() {
+                @Override public void run() {
+                    try { ListenerHttp.post(base, "/payment-listener/disconnect", token, new JSONObject()); }
                     catch (Exception ignored) { }
-                }});
-            } catch (java.util.concurrent.RejectedExecutionException ignored) { }
-            worker.shutdown();
+                }
+            });
+            final Context app = getApplicationContext();
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!new ListenerCredentials(app).token().isEmpty()) requestConnection(app);
+                }
+            }, 2000);
         }
-        worker = null;
         super.onListenerDisconnected();
     }
+
     @Override public void onDestroy() {
         connected = false;
         instance = null;
-        if (worker != null) worker.shutdownNow();
-        worker = null;
+        worker.shutdownNow();
         if (queue != null) queue.close();
         super.onDestroy();
     }
+
+    private void enqueue(Runnable work) {
+        try { worker.execute(work); }
+        catch (RejectedExecutionException ignored) { }
+    }
+
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         if (!connected || credentials.token().isEmpty() || sbn == null) return;
         String pkg = sbn.getPackageName();
@@ -76,22 +116,17 @@ public final class PaymentNotificationService extends NotificationListenerServic
         CharSequence text = extras.getCharSequence(Notification.EXTRA_TEXT);
         PaymentNotificationParser.Receipt receipt = PaymentNotificationParser.parse(pkg, title, text);
         if (receipt == null) {
-            // Only payment-branded notifications are flagged; unrelated messages are ignored.
-            if (title != null && ("微信支付".contentEquals(title) || "微信收款助手".contentEquals(title)
-                    || ("支付宝".contentEquals(title) && text != null && text.toString().contains("收款")))) flagReview();
+            if (PaymentNotificationParser.needsReview(pkg, title, text)) flagReview();
             return;
         }
         try {
             if (!queue.add(sbn.getKey(), receipt.channel, receipt.cents)) credentials.needsReview();
-            if (worker != null) worker.execute(new Runnable() { @Override public void run() { sync(); } });
+            enqueue(syncTask);
         } catch (Exception ignored) { flagReview(); }
     }
     private void flagReview() {
         credentials.needsReview();
-        if (worker != null && !worker.isShutdown()) {
-            try { worker.execute(new Runnable() { @Override public void run() { sync(); } }); }
-            catch (java.util.concurrent.RejectedExecutionException ignored) { }
-        }
+        enqueue(syncTask);
     }
     @Override public void onNotificationRemoved(StatusBarNotification sbn) {
         if (sbn != null) queue.removed(sbn.getKey());

@@ -160,7 +160,8 @@ def main():
                             route.fulfill(status=409, content_type='application/json', body=json.dumps({'code': 1006, 'message': '监听离线，请检查监听后重试', 'data': None}))
                             return
                         received.update(route.request.post_data_json)
-                        settings.update(wechatVerified=True, alipayVerified=True)
+                        settings.update(wechatVerified=settings['wechatVerified'] or bool(received.get('wechatImage')),
+                                        alipayVerified=settings['alipayVerified'] or bool(received.get('alipayImage')))
                         data = {'paymentMode': 'vmq'}
                     else:
                         route.continue_()
@@ -170,6 +171,12 @@ def main():
                 manager.locator('[data-view=settings]').click()
                 manager.get_by_text('（未验证）').first.wait_for()
                 assert manager.locator('#storePay, #vmqBase, #vmqSecret').count() == 0
+                manager.locator('#vmqWxImage').set_input_files({'name': 'wx.png', 'mimeType': 'image/png', 'buffer': b'wx-qr'})
+                manager.locator('#savePayment').click()
+                manager.get_by_text('保存成功，桌台结算已启用。').wait_for()
+                assert received == {'wechatImage': 'd3gtcXI=', 'alipayImage': ''}
+                assert manager.get_by_text('（已配置）').count() == 1
+                assert manager.get_by_text('（未验证）').count() == 1
                 manager.locator('#vmqWxImage').set_input_files({'name': 'wx.png', 'mimeType': 'image/png', 'buffer': b'wx-qr'})
                 manager.locator('#vmqAliImage').set_input_files({'name': 'ali.png', 'mimeType': 'image/png', 'buffer': b'ali-qr'})
                 manager.locator('#savePayment').click()

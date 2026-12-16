@@ -22,6 +22,7 @@ E_STATUS_CONFLICT = 1006  # 订单状态不允许该操作
 E_COOLDOWN = 1007         # 操作过于频繁（呼叫服务冷却）
 E_PRICE_CHANGED = 1008    # 顾客确认价格与当前价格不一致
 E_SERVER = 5000           # 服务器内部错误
+E_UPSTREAM = 5020         # 更新服务上游（Gitee）不可用或响应不合法
 
 HTTP_STATUS = {
     E_PARAM: 400,
@@ -39,6 +40,7 @@ HTTP_STATUS = {
     E_COOLDOWN: 429,
     E_PRICE_CHANGED: 409,
     E_SERVER: 500,
+    E_UPSTREAM: 503,
 }
 
 

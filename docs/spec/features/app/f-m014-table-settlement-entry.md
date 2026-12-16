@@ -54,3 +54,5 @@
 非真机验证证据：后端接口与域逻辑见 `app/backend/tests/test_checkout_api.py`（桌台直发流程、`checkout.paid` 事件、切渠道需核验关闭、测试门店拒绝）；商家浏览器交互见 `tests/test_checkout_browser.py`（结算入口、静态码回退、切换渠道、到账提醒）与 `tests/test_merchant_tables_browser.py`。监听深链拉起与真实到账的 Android 真机验收沿用 F-M012 暂缓口径。
 
 相关文档：[桌台结算与 Vmq 收款](f-m010-table-checkout.md)、[桌台管理](f-m005-tables.md)、[服务呼叫](f-m008-m2.md)、[收款通知监听](f-m012-embedded-payment-listener.md)、[后端正式接口](../../api/README.md)。
+
+2026-11-16 更新：首次仅配置微信或支付宝也可结算，未配置渠道不显示在渠道选择中；见[变更 015](../../changes/app/015-单渠道收款配置与真机结算修复.md)。

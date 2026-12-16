@@ -198,7 +198,7 @@ def main() -> int:
     check("桌台释放回空闲", code_of(payload) == 0 and payload["data"]["status"] == "free")
 
     print("\n[10] 事件轮询（新单提醒）")
-    status, payload = call("GET", "/merchant/orders/events?since=0", token=merchant_token)
+    status, payload = call("GET", "/merchant/orders/events?first=true", token=merchant_token)
     check("首次轮询返回游标", code_of(payload) == 0 and payload["data"]["firstPoll"] is True)
     cursor = payload["data"]["cursor"]
     call("POST", "/orders", {"items": [{"dishId": normal[0]["id"], "skuId": sku_of(normal[0]), "quantity": 1, "confirmedPrice": (normal[0].get("skus") or [normal[0]])[0]["price"]}], "clientOrderNo": "smoke-2"}, table_token)
