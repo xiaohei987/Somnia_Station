@@ -34,9 +34,11 @@
 | POST | `/merchant/tables` | **商家** | 新增，`{ name, seats?, sort? }` |
 | PUT | `/merchant/tables/{id}` | **商家** | 改名/改座/启用停用/手动置状态 |
 | DELETE | `/merchant/tables/{id}` | **商家** | 删除桌台（物理删除）→ `{ "deleted": id }`；桌台会话随删，旧码扫码返回 `4041` |
-| POST | `/merchant/tables/{id}/release` | 商家 | 结账离店 → 置回 `free`；同时清空本桌本轮经营（2026-11-12）：未收款的进行中堂食订单（pending_pay/pending_accept/cooking，被活跃结算快照锁定的除外）自动取消，全部订单写入 `customer_cleared_at`（顾客订单页清空不留记录，商家端记录保留）→ 返回桌台对象并附 `releaseCleanup: { cancelled, cleared }` |
+| POST | `/merchant/tables/{id}/release` | 商家 | 有结算锁或已出餐未付的桌台结算单时返回 409。否则取消未付进行中堂食单、清除全桌顾客列表并恢复空闲，保留商家记录，返回桌台及 `releaseCleanup: {cancelled, cleared}` |
 
-`currentDiners` 是最近一次堂食订单提交的人数；加单时更新，释放或停用桌台时清空。空闲桌台和没有记录的旧桌台返回 `null`；打包订单不影响人数。
+桌台有未付款的有效 Vmq 堂食单时禁止删除（409）。重新启用或更新状态时按有效堂食单校正桌态。最后一笔取消、拒单、结清或到店付已记账订单完成出餐后，桌台恢复空闲。
+
+`currentDiners` 是最近一次有效堂食订单提交的人数；加单时更新，释放或停用桌台时清空。空闲桌台和没有记录的旧桌台返回 `null`；打包订单不影响人数。
 
 桌台对象：
 

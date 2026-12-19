@@ -250,10 +250,12 @@ void main() {
     expect(find.byType(LoadingSkeleton), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
-    // 会话就绪、菜单加载中：顶部显示同步提示条，主体仍为骨架，不是空白。
+    // 会话就绪、菜单加载中：同步在后台静默进行（2026-12-17 起不再展示
+    // 「正在同步门店和菜单」提示条），主体仍为骨架，不是空白。
     await _pumpMenu(tester, menu: _NeverMenu());
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('正在同步门店和菜单'), findsOneWidget);
+    expect(find.text('正在同步门店和菜单'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.byType(LoadingSkeleton), findsOneWidget);
   });
 }

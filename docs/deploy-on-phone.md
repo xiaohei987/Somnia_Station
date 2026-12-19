@@ -84,7 +84,7 @@ macOS / Linux 一般无需操作（若开了 ufw：`sudo ufw allow 8000/tcp`）�
 
 ## 3.5 手机装 App（可选，APK）
 
-安装包可通过 `/download/SomniaStation.apk` 下载（云端部署已提供监听开关版本 v1.2.1，内置 `https://123.207.16.185`；自建部署须按[安装包构建说明](install-package.md)用自己的地址与签名库重新构建并提供下载）。新版打开 App 直接进入工作台登录页，App 内没有手动填地址界面：地址按「深链传入 → 本机已保存 → 构建时默认」取值；连接失败时对话框只提供「重试」和「自动发现」，自动发现找到门店电脑后自动保存地址并重连，失败时给出网络排查提示。收款监听要求手机访问的工作台地址为可信 HTTPS，不能使用 HTTP 地址或手机自己的回环地址。
+安装包可通过 `/download/SomniaStation.apk` 下载（云端部署自 2026-12-16 起提供现行正式版 v1.3.1，内置 `https://123.207.16.185`，此前是 v1.2.1；自建部署须按[安装包构建说明](install-package.md)用自己的地址与签名库重新构建并提供下载）。新版打开 App 直接进入工作台登录页，App 内没有手动填地址界面：地址按「深链传入 → 本机已保存 → 构建时默认」取值；连接失败时对话框只提供「重试」和「自动发现」，自动发现找到门店电脑后自动保存地址并重连，失败时给出网络排查提示。收款监听要求手机访问的工作台地址为可信 HTTPS，不能使用 HTTP 地址或手机自己的回环地址。
 
 浏览器或 PWA 可使用普通商家工作台，但不能执行本机收款通知监听。
 详见 [install-package.md](install-package.md)。
@@ -204,11 +204,12 @@ schtasks /create /tn "SomniaStation" /tr "\"C:\Python38\python.exe\" \"D:\点单
 - **证书**：Let's Encrypt **纯 IP 短效证书**（`shortlived` profile，约 6 天有效）。服务器自带的 certbot 经系统定时器 `snap.certbot.renew.timer` 每天两次自动续期，续期后 deploy hook 发布证书并重启 somnia——**无需域名、无需注册任何账号**；HTTP-01 验证仅在续期瞬间占用 80 端口，常态下 80 无服务；
 - **为什么不用免费域名**：大陆服务器上未备案域名访问 80/443 会被云厂商拦截（实测 302 到未备案提示页）；免注册域名（nip.io/sslip.io）不在公共后缀清单，Let's Encrypt 对其签发限额全球共享，基本签不出证书。纯 IP 证书绕开这两个问题；
 - **旧地址失效**：此前云服务器的地址（含 80 端口的 HTTP 入口）不再使用，二维码与书签需按新地址重新生成打印；
-- **商家 App**：已按新地址重建为 **v1.2.1（versionCode 6）**——内置默认地址 `https://123.207.16.185`，不烘焙证书指纹（新服务器证书公开可信且每次续期都会更换，走系统默认校验），用手机上已有的签名钥匙原位覆盖安装，App 数据（已保存地址、登录态、本机监听数据）保留。构建用 `mobile/build_apk.ps1 -ServerBase https://123.207.16.185` 或云构建脚本（`SOMNIA_APK_SERVER_BASE`）；下载入口 `/download/SomniaStation.apk` 已换为新包（文件名沿用 `SomniaStation-1.0.0.apk`）。安装包使用部署方保管的签名库，更换签名库会导致无法覆盖安装；指向原服务器的构建不再可用；
+- **商家 App**：已按新地址重建为 **v1.2.1（versionCode 6）**——内置默认地址 `https://123.207.16.185`，不烘焙证书指纹（新服务器证书公开可信且每次续期都会更换，走系统默认校验），用手机上已有的签名钥匙原位覆盖安装，App 数据（已保存地址、登录态、本机监听数据）保留。构建用 `mobile/build_apk.ps1 -ServerBase https://123.207.16.185` 或云构建脚本（`SOMNIA_APK_SERVER_BASE`）；下载入口 `/download/SomniaStation.apk` 当时已换成这个包（文件名沿用 `SomniaStation-1.0.0.apk`）；2026-12-16 同步为 v1.3.1（versionCode 8，带应用内更新），2026-12-19 已同步为现行正式版 v1.3.2（versionCode 9，补齐 `VIBRATE` 权限并修复中文应用标签），核对记录见[安装包文档](install-package.md) §9.6 和[测试文档 004](test/004-后端与顾客端自动化测试清单.md) §2.4 的巡检脚本（`server_inspect.py` 安装包项）。安装包使用部署方保管的签名库，更换签名库会导致无法覆盖安装；指向原服务器的构建不再可用；
 - **桌台结算（Vmq）**：固定版本 Vmq 已部署（systemd 单元 `somnia-vmq`，仅监听 127.0.0.1:18080，JVM 内存硬上限 480M，全新 H2 数据），后端经 `/opt/somnia/vmq/vmq.env` 接入并沿用原服务器已核验的微信收款码摘要。**收款渠道尚未启用**，需要 ① 商家在手机上核对后点「已核对，恢复上传」，清除本机「上传已暂停」状态并重新配对监听；② 监听在线时在「设置」上传真实收款码并保存。在此之前监听显示「未开启」、收款码显示「未验证」，桌台结算抽屉只能预览，不能发起收款；
 - **服务形态**：安装目录 `/opt/somnia`（`venv`、`app/backend`、`tls`），systemd 单元 `somnia.service` 以非 root 用户 `somnia` 运行，uvicorn 直接监听 443；运行数据在 `/opt/somnia/app/backend/data`，本次为全新部署（演示数据），未迁移原服务器数据；Vmq 在 `/opt/somnia/vmq`（凭据 `credentials.json` 与接入配置 `vmq.env` 仅 root 可读，数据目录归 `somnia-vmq`），同样为全新数据；
-- **部署脚本**：本机执行 `bash tmp_deploy_scripts/deploy.sh`（打包当前工作区后端 → 上传 → 安装 → 重启自检；首次部署或重新签发证书加 `--tls`），日常远程操作用 `tmp_deploy_scripts/remote.sh`；服务器端 `deploy_server.sh` / `enable_tls.sh` 幂等可重跑（签发失败自动恢复 HTTP），systemd 单元由它们生成（快照 `somnia.service`）。Vmq 接入用 `deploy_vmq.sh`（先上传 WAR 与可选的 `code_digests.json`，幂等）；安装包发布用 `publish_apk.sh`（把 `app/backend/static/download/` 里的包同步到下载入口并校验，不重启服务）；单元快照另有 `somnia-vmq.service`。`enable_https.sh`（自签证书 + nginx）为备选方案；`swap_cert_10y.sh` / `restore_le_cert.sh` 及原服务器的密码登录辅助脚本已作废、仅留档；
+- **部署脚本**：本机执行 `bash tmp_deploy_scripts/deploy.sh`（打包当前工作区后端 → 上传 → 安装 → 重启自检；首次部署或重新签发证书加 `--tls`），日常远程操作用 `tmp_deploy_scripts/remote.sh`；服务器端 `deploy_server.sh` / `enable_tls.sh` 幂等可重跑（签发失败自动恢复 HTTP），systemd 单元由它们生成（快照 `somnia.service`）。Vmq 接入用 `deploy_vmq.sh`（先上传 WAR 与可选的 `code_digests.json`，幂等）；安装包发布用 `publish_apk.sh`（把 `app/backend/static/download/` 里的包同步到下载入口并校验，不重启服务）；单元快照另有 `somnia-vmq.service`。服务器只读巡检用 `python app/backend/tests/server_inspect.py`（在 Git Bash 下执行：本机做外网探测，再经 `remote.sh` 把只读命令传到服务器执行，不在服务器上留文件；加 `--dry-run` 才做续期演练），逐项对应见[测试文档 004](test/004-后端与顾客端自动化测试清单.md)；`enable_https.sh`（自签证书 + nginx）为备选方案；`swap_cert_10y.sh` / `restore_le_cert.sh` 及原服务器的密码登录辅助脚本已作废、仅留档；
 - **真机验证（2026-12-10，小米 2410DPN6CC / Android 17，App v1.2.1）**：冷启动直连新服务器、退出后重新登录、手机浏览器打开桌台码下单 → App 收到待接单提醒 → 接单 / 出餐完成（原生二次确认）、服务呼叫与结账呼叫的接收与标记已处理、桌台码（解码为 `https://123.207.16.185/t/<桌台码>`）、桌台结算预览抽屉、菜品与统计页均通过。未完成：收款监听配对、真实收款码核验、真实支付通知与到账（见上文「桌台结算（Vmq）」，需商家本人操作）。
+- **已部署的修复（2026-12-19，随 v1.3.2 发布）**：① 顾客菜单页滚到底后，最后一张菜品的「+」被呼叫服务悬浮球遮挡；② 从「订单」页签进入订单状态页后点「再点一些」回不了主页点单页签；③ 菜单页呼叫服务后，「餐桌号」页的呼叫按钮整段冷却显示「呼叫冷却中（0 s）」；④ 浏览器版商家页的测试员身份行重复显示「测试员 · 测试员 · 测试环境」。2026-12-19 已用 `deploy.sh` 部署后端、商家 H5（`app.js` v68、`sw.js` 缓存 `somnia-v69`，含 Android 专用布局 `android.css` / `android.js`）与最新顾客端 Flutter 构建，并同步 `/download/SomniaStation.apk` 为 v1.3.2；线上静态资源与哈希核对通过（`android.css` / `android.js` 200，`main.dart.js` 与本地构建一致）。部署后在手机或电脑浏览器上复验：菜单滚到底，点最后一个分类最后一道菜的「+」能加购；在「订单」页签点卡片进状态页再点「再点一些」，回到菜单且底栏选中「主页」；菜单页点「呼叫服务」后切到「餐桌号」页，按钮显示剩余秒数；测试员登录后身份行是「测试员 · 测试环境」。详见[测试文档 004](test/004-后端与顾客端自动化测试清单.md) §6 的 BUG-04～BUG-07。
 
 ### 10.2 商家 App 更新服务（v1.3.0 起）
 
@@ -218,7 +219,83 @@ schtasks /create /tn "SomniaStation" /tr "\"C:\Python38\python.exe\" \"D:\点单
 - **IP/证书变更影响**：App 的官方更新服务地址是构建期固定值。**服务器 IP 变更后，旧版 App 将无法再查到更新**，必须先保持 IP 稳定，或发布通知让商家手动安装指向新地址的 APK；Let's Encrypt 短效证书续期不影响已安装 App（走系统默认校验），但域名/证书链变更需重新评估。若继续使用纯 IP，应把 IP 变更纳入发布运维。
 - **首次上线**：v1.3.0（versionCode 7）必须手动安装到现有设备；从 v1.3.1 起才能验证自动检查、下载、覆盖安装与数据保留。beta 测试包使用相同包名/签名，`versionCode` 必须高于当前 stable；从 beta 回 stable 时若 stable 版本号更低，需要卸载重装并会丢失 App 本机数据。
 - **实际发布与密钥轮换（2026-12-11）**：`v1.3.0`、`v1.3.1` 已发布到 `https://gitee.com/xiaoheiyaya/somnia_-station/releases`，云端接口返回 v1.3.1/8，真机覆盖升级、登录态保留和“已是最新版本”检查通过。因原 `somnia-cloud.jks` 口令不可得，维护人确认改用新密钥 `tmp_deploy_scripts/keys/somnia-release-v2.jks`（别名 `somnia-release`，口令只存用户级环境变量）。**已安装 v1.2.1 及更早版本的设备签名不一致，无法覆盖更新，必须卸载后手工安装 v1.3.0，本地地址/登录态/监听数据会丢失**；从 v1.3.0 起同一新密钥可自动更新。新密钥与口令须离线备份。
+- **v1.3.2 发布（2026-12-19）**：已发布正式 Release `v1.3.2`（versionCode 9，minVersionCode 6），云端 `stable` 接口返回 v1.3.2/9（`beta` 为 4040），`/download/SomniaStation.apk` 已同步为同包；源码先提交并推送到 `main` 再建 tag，Release 源码归档与 APK 对齐。核对与部署细节见 [install-package.md](install-package.md) §9.6。
 - **发布与验证**：构建参数、`update.json` 生成、Gitee Release 检查表和只读验证说明见 [install-package.md](install-package.md) §九；后端接口契约见 [backend-app-update.md](spec/api/backend-app-update.md)。
+
+### 10.3 生产服务器运维手工步骤（需用户授权）
+
+需要授权、没有自动化的运维操作步骤（原[测试文档 003](test/003-服务器运维与部署测试.md) 的 Y-14、Y-16、Y-17 等，2026-12-19 从测试文档移到本节）。动服务器前必须取得用户授权、定好时间窗口；工具都在本机 `tmp_deploy_scripts/`（不入库），远程操作经 `remote.sh`。服务器只读巡检用 `python app/backend/tests/server_inspect.py`（见[测试文档 004](test/004-后端与顾客端自动化测试清单.md) §2.4），不需要授权；下面的步骤不在巡检脚本里。
+
+**备份约定**
+
+- 主库 `somnia.db` 是 WAL 模式，最近的写入在 `-wal` 里；**只拷贝 `somnia.db` 会丢掉最近的写入**。服务器没有 `sqlite3` 命令行，必须用 venv 里 Python 的 `sqlite3.Connection.backup` 做在线备份（下面的命令）。
+- 备份放在 `/var/backups/somnia/`（700 root，备份文件 600 root），在数据目录之外，仅 root 可读。
+- 每次执行需授权的运维操作之前，先做一份当次备份（至少包含数据库、上传图片、`/opt/somnia/tls`、两个单元文件）；恢复演练和服务器重启还要先记下同机其他服务的状态：`docker ps`、`systemctl list-units --state=running`、`sudo ss -tlnpH`。
+- 2026-12-16 的手工备份仍在服务器 `/var/backups/somnia/`（仅覆盖当时的手工操作，不是定时备份；定时备份和续期失败告警在[计划 019](plan/019-运维缺口修复.md) 跟踪）。
+- 2026-12-19 起 `tmp_deploy_scripts/deploy.sh` 在发布前自动执行当次备份并另存上一版代码包（备份失败即中止发布），本次 v1.3.2 发布已实际走通；下面的手工命令保留用于未自动覆盖的场景。
+
+**当次在线备份（原 Y-16，需授权）**
+
+① 在服务器上建目录：`sudo mkdir -p -m 700 /var/backups/somnia`。
+
+② 服务不停，用 venv 的 Python 做在线备份（在服务器上执行）：
+
+```bash
+sudo /opt/somnia/venv/bin/python - <<'PY'
+import sqlite3, time
+name = time.strftime('/var/backups/somnia/somnia-%Y%m%d-%H%M.db')
+src = sqlite3.connect('file:/opt/somnia/app/backend/data/somnia.db?mode=ro', uri=True)
+dst = sqlite3.connect(name)
+src.backup(dst)  # 在线备份，WAL 里的写入一并带走
+print('integrity:', dst.execute('PRAGMA integrity_check').fetchone()[0])
+print('orders:', dst.execute('SELECT count(*) FROM orders').fetchone()[0])
+dst.close(); src.close()
+PY
+```
+
+③ 打包上传图片、证书与单元文件（仅 root 可读）：
+
+```bash
+sudo tar czf /var/backups/somnia/uploads-<时间>.tar.gz -C /opt/somnia/app/backend/data uploads
+sudo tar czf /var/backups/somnia/tls-<时间>.tar.gz -C /opt/somnia/tls .
+sudo tar czf /var/backups/somnia/units-<时间>.tar.gz -C /etc/systemd/system somnia.service somnia-vmq.service
+```
+
+④ 校验：`sudo ls -la /var/backups/somnia`（目录 700 root、文件 600 root）；备份库 `PRAGMA integrity_check` 为 `ok`，订单、桌台计数与线上库一致；`tar tzf` 能列出各包文件。
+
+**恢复演练（原 Y-17，需授权）**
+
+前提：选没有营业的时段；先按上面做一份当次备份 A；商家端已登录；备份 A 之后造一条可辨认的测试数据（例如下一单测试订单）。
+
+① `sudo systemctl stop somnia`。
+
+② `sudo mkdir -m 700 /var/backups/somnia/drill`，把 `somnia.db`、`somnia.db-wal`、`somnia.db-shm` 移进去保留（可放回）。
+
+③ `sudo install -o somnia -g somnia -m 640 /var/backups/somnia/<备份A>.db /opt/somnia/app/backend/data/somnia.db`，不恢复 `-wal`、`-shm`；需要时解开 uploads 包。
+
+④ `sudo systemctl start somnia`。
+
+⑤ 核对：订单数回到备份 A 的时点，之后造的测试订单消失；商家端不重新登录可用；健康检查、顾客页、商家页、更新接口按 §10.1 的核对项通过。
+
+回退：停服，把 ② 保留的三个文件放回 `data/`、属主 `somnia`，启动服务；确认健康检查 200、数据回到演练前。
+
+**回滚上一版代码（原 Y-14，需授权）**
+
+前提：保留了上一版代码包（`deploy.sh` 发布前已自动在服务器 `/var/backups/somnia/` 生成 `backend-code-<stamp>.tar.gz` 并另存本机 `tmp_deploy_scripts/backups/somnia-backend-<stamp>.tar.gz`；手工发布时把本机 `tmp_deploy_scripts/somnia-backend.tar.gz` 另存成带日期的文件名）和发布前的数据库备份。
+
+① 触发条件：发布后健康检查失败，或冒烟发现新版有问题。
+
+② 代码回滚：将上一版包上传到 `/tmp/somnia-backend.tar.gz`（服务器侧可用 `/var/backups/somnia/backend-code-<stamp>.tar.gz`），在服务器上按 `deploy_server.sh` 重装（`sudo -n bash /tmp/deploy_server.sh`，与 `deploy.sh` 的安装步骤相同）。
+
+③ 新版改过数据库结构、旧版读不了时：停服后按上面「恢复演练」的 ③ 用发布前的备份恢复数据库。
+
+④ 健康检查和业务冒烟。
+
+回滚后仍不正常：保留现场（`journalctl -u somnia -n 200`），恢复最初的备份，通知用户。
+
+**续期后的取证（原 Y-7 的被动观察部分，只读）**
+
+一次自动续期之后（定时器在 `snap.certbot.renew.timer`，每天两次）查：`journalctl -u somnia --since "<续期时间>" --no-pager` 看停止、启动记录和中断时长；`journalctl -u snap.certbot.renew.service --since "<续期时间>" --no-pager` 和 `sudo grep -l ERROR /var/log/letsencrypt/letsencrypt.log*`；`sudo ss -tlnpH` 确认 80 端口已释放；同机其他服务的端口抽查。2026-12-14 那次续期重启中断约 35 秒（[测试文档 003](test/003-服务器运维与部署测试.md) BUG-07）。手动触发续期有签发限额，只在自动续期失败、需要补证时用，须用户授权：`sudo certbot renew --cert-name 123.207.16.185`。
 
 ## 11. 手机兼容性核对清单
 

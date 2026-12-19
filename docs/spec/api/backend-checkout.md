@@ -9,7 +9,7 @@
 | GET | `/merchant/vmq/settings` | 商家 | 兼容状态查询，只返回配置及渠道验证状态，不返回地址、账号或凭据。 |
 | PUT / POST / PUT | `/merchant/vmq/settings`、`/merchant/vmq/sync-codes`、`/merchant/vmq/mode` | 商家 | 旧写接口已停用，返回状态冲突。 |
 | GET / POST | `/merchant/service-calls/{id}/checkout` | 商家 | GET 返回该桌待结订单或已有活动结算；无可结算订单时附带 `hints`（结构化原因，如「另有 N 笔打包自取订单不参与桌台结算」）；POST `{channel: 1\|2}` 生成快照并向 Vmq 建单，重复请求返回同一活动结算。只有渠道同步验证、监听在线且订单可结算时才建单。GET 命中外部支付单超时的待核对结算单时自动核对远端（见 `/merchant/checkouts[/{id}]` 行，2026-11-14 变更 014），解锁后直接回到发起收款预览。 |
-| GET / POST | `/merchant/tables/{table_id}/checkout` | 商家 | 桌台页直发结算（[F-M014](../features/app/f-m014-table-settlement-entry.md)）。GET：有活跃结算单时返回之（结构同下文 `_dto`；外部支付单超时的待核对结算单先自动核对远端，解锁后返回发起收款预览，2026-11-14 变更 014），否则返回 `{checkout:null, channels, orders, totalCents, tableName, hints}`——渠道仅含已核验渠道；订单按桌台聚合（backend-0003），不限定会话，`hints` 在无可结算订单时说明原因。POST `{channel: 1\|2}`：复用结算域逻辑（快照、同渠道同金额互斥、Vmq 建单与创建结果校验）；结算单不关联结账呼叫（`call_id` 存空串哨兵，确认到账时的呼叫自动标记已处理逻辑自然跳过）。无活跃会话或无可结算订单返回 `409` 并给明确原因，不创建结算单；已核验关闭（`review` 且 `external_closed_at` 非空）的结算单允许以另一渠道重建，同一桌台同时只允许一张活跃结算单。 |
+| GET / POST | `/merchant/tables/{table_id}/checkout` | 商家 | 桌台页直发结算（[F-M014](../features/app/f-m014-table-settlement-entry.md)）。GET：有活跃结算单时返回之（结构同下文 `_dto`；外部支付单超时的待核对结算单先自动核对远端，解锁后返回发起收款预览，2026-11-14 变更 014），否则返回 `{checkout:null, channels, orders, totalCents, tableName, hints}`——渠道仅含已核验渠道；订单按桌台聚合（backend-0003），不限定会话，`hints` 在无可结算订单时说明原因。POST `{channel: 1\|2}`：复用结算域逻辑（快照、同渠道同金额互斥、Vmq 建单与创建结果校验）；结算单不关联结账呼叫（`call_id` 存空串哨兵，结清时同步处理同桌待处理结账呼叫）。无活跃会话或无可结算订单返回 `409` 并给明确原因，不创建结算单；已核验关闭（`review` 且 `external_closed_at` 非空）的结算单允许以另一渠道重建，同一桌台同时只允许一张活跃结算单。 |
 | GET | `/merchant/checkouts[/{id}]` | 商家 | 查询近期结算记录或详情，不返回支付码原文。读取到 `review` 且 `external_closed_at` 为空且已有外部单号的结算单时（外部支付单超时），自动按 `check-remote` 同款口径核对远端：已关闭写 `external_closed_at` 解锁、可重建结算；仍待付保持锁定；已付未确认仅记线索供「确认到账」——不入账、不降低确认门槛，远端不可达或身份不符时保持原状；创建结果未知单（无外部单号）不自动处理（2026-11-14 变更 014）。 |
 | GET | `/merchant/checkouts/{id}/qr` | 商家 | 等待状态且监听在线时返回支付码 SVG；监听离线、过期或待核对状态不返回二维码。 |
 | GET | `/merchant/checkouts/{id}/code-image` | 商家 | 所有结算入口（桌台直发与呼叫结账，2026-11-14 变更 014 起统一）展示商家上传的静态收款码图片（所见即商家自己的码，顾客须手输准确金额）；守卫与 `/qr` 一致（等待状态、渠道已核验、监听在线）。图片缺失或不可用时商家端回退展示 `/qr`。 |
@@ -22,7 +22,7 @@
 | POST | `/merchant/vmq/incidents/{id}/resolve` | 商家 | `{reason}` 记录异常核对结果；不改变付款状态或释放占用。 |
 | GET | `/vmq/notify/{storeId}` | Vmq | 采用上游原始参数验签、订单标识及整数分核对，另查询外部订单状态，全部满足才确认；成功响应纯文本 `success`。重复参数、无效或未核实通知不会确认收款。 |
 
-结算快照包含该桌全部 `payment_origin=vmq` 的未收款、未取消堂食订单（按桌台聚合，不限定会话，backend-0003）。创建后新增订单不进入快照。建单超时、实际金额不符或实际收款码与同步时不一致进入 `review`，不展示收款码、不释放占用；上游按金额覆盖的专用码也须与已同步内容一致。付款成功不改变出餐状态或释放桌台。人工确认和自动确认共享事务，重复提交只入账一次。活跃结算单互斥由「每会话一张」收紧为「每桌一张」，避免同一桌的两个会话各持一张结算单重复锁定同批订单。
+结算快照包含该桌全部 `payment_origin=vmq` 的未收款、未取消堂食订单（按桌台聚合，不限定会话，backend-0003）。创建后新增订单不进入快照。建单超时、实际金额不符或实际收款码与同步时不一致进入 `review`，不展示收款码、不释放占用；上游按金额覆盖的专用码也须与已同步内容一致。付款成功保留出餐状态，仅清除顾客列表中的快照订单。没有剩余有效堂食订单时恢复空闲。人工确认和自动确认共享事务，重复提交只入账一次。活跃结算单互斥由「每会话一张」收紧为「每桌一张」，避免同一桌的两个会话各持一张结算单重复锁定同批订单。
 
 结算确认到账（自动回调或人工确认）时，服务端在确认事务内向事件通道写入 `checkout.paid` 事件，载荷含 `checkoutId`、`tableId`、`tableName`、`totalCents`（整数分）、`channel` 与 `source`（`automatic`/`manual`）；商家端经现有 `GET /merchant/orders/events` 游标轮询消费，用于响铃振动提醒与结算抽屉刷新，重复确认不会重复写入。`service_call.created` 事件载荷含 `callId`、`tableId`、`kind` 与 `checkoutRequired`（backend-0003）：商家端对 `kind=bill` 且 `checkoutRequired=true` 的呼叫自动弹出结算抽屉（仅预览态，仍需商家点击「发起收款」才创建支付单）。商家保存收款码时同步留存上传的图片（不超过现有 2 MB 约束）供 `code-image` 接口展示；密钥与部署配置仍不向客户端泄露。
 

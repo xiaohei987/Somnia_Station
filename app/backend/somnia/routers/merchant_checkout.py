@@ -214,12 +214,12 @@ def _checkout_hints(store_id, table_id):
         "SELECT COUNT(*) AS c FROM orders WHERE store_id=? AND table_id=? AND dining_type='dine_in'"
         " AND paid_at IS NULL AND status NOT IN ('cancelled','pending_pay')", (store_id, table_id))['c']
     if unpaid_dine_in == 0:
-        # 订单已全部收款而桌台仍「就餐中」时，引导商家释放桌台（F-M010：付款不自动释放）。
+        # 已收款但仍在制作的订单可能继续占桌。
         settled = db.query_one(
             "SELECT COUNT(*) AS c FROM orders WHERE store_id=? AND table_id=? AND dining_type='dine_in' AND paid_at IS NOT NULL",
             (store_id, table_id))['c']
         if settled:
-            hints.append('该桌订单均已收款完结；如客人已离店，请点「释放桌台」')
+            hints.append('该桌订单均已收款，无需重复结算')
         else:
             hints.append('当前桌台没有未支付的堂食订单')
     legacy = db.query_one(
@@ -253,7 +253,7 @@ def _auto_probe_stale_review(store_id, checkout_id, staff_id):
     保持锁定（该单仍可被支付）；已付未确认→仅留线索供「确认到账」。不入账、不降低
     确认门槛；远端不可达或身份不符时保持原状。创建结果未知单无外部单号，仍需部署方
     核对，不在自动范围。"""
-    row = db.query_one('SELECT * FROM table_checkouts WHERE id=? AND store_id=?', (checkout_id, store_id))
+    row = checkout.expire_if_needed(store_id, checkout_id)
     if not row or row['state'] != 'review' or row['external_closed_at'] or not row['external_order_id']:
         return row
     config = _settings(store_id)
@@ -393,6 +393,9 @@ def checkout_code_image(checkout_id: str, staff=Depends(require_merchant)):
         raise ApiError(E_STATUS_CONFLICT, '收款账号或部署配置未核验，请联系商家核对')
     if not state(staff)['data']['online']:
         raise ApiError(E_STATUS_CONFLICT, '监听离线，请暂停收款并联系商家核对')
+    row = checkout.expire_if_needed(staff['store_id'], checkout_id)
+    if row['state'] != 'waiting' or not row['pay_url']:
+        raise ApiError(E_STATUS_CONFLICT, '结算状态已变化，请刷新后核对')
     data = _channel_code_image(staff['store_id'], row['channel'])
     if not data:
         raise ApiError(E_NOT_FOUND, '留存收款码图片不可用，请联系商家重新保存')

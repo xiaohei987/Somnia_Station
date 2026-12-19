@@ -95,7 +95,7 @@ stores 1─┬─ staff            （登录与角色）
 | client_order_no | TEXT | 客户端幂等键；与 `table_session_id` 组成唯一索引（仅非空时生效） |
 | created_at / paid_at / accepted_at / completed_at / cancelled_at / updated_at | TEXT | 全流程时间戳留痕（PRD §7 数据要求） |
 | accepted_by | TEXT | 接单员工 ID |
-| customer_cleared_at | TEXT | 顾客端清空标记（2026-11-12）：桌台释放或结算确认到账时对本桌全部订单写入；顾客 `GET /orders` 过滤该标记（订单页清空不留记录），商家端记录与统计不受影响 |
+| customer_cleared_at | TEXT | 顾客端清空标记（2026-11-12）：手动释放时对本桌全部订单写入，结算到账仅对快照订单写入；顾客 `GET /orders` 过滤该标记（订单页清空不留记录），商家端记录与统计不受影响 |
 
 索引：`(store_id, status, created_at)`、`table_id`、唯一 `(table_session_id, client_order_no) WHERE client_order_no <> ''`。
 
@@ -103,7 +103,7 @@ stores 1─┬─ staff            （登录与角色）
 
 ### 桌台结算内部表（试点）
 
-- `table_checkouts` 持久化门店、桌台、顾客会话、呼叫、收款账号、渠道、整数分合计、状态和确认来源。同一会话未完成结算唯一；`amount_reserved=1` 时，同账号、渠道、金额唯一。人工确认后保留金额占用，直到外部风险得到处理。桌台页直发结算（[F-M014](../features/app/f-m014-table-settlement-entry.md)）不关联结账呼叫：`call_id` 存空串哨兵，确认到账时的呼叫联动自然跳过。
+- `table_checkouts` 持久化门店、桌台、顾客会话、呼叫、收款账号、渠道、整数分合计、状态和确认来源。同一会话未完成结算唯一；`amount_reserved=1` 时，同账号、渠道、金额唯一。人工确认后保留金额占用，直到外部风险得到处理。桌台页直发结算（[F-M014](../features/app/f-m014-table-settlement-entry.md)）不关联结账呼叫：`call_id` 存空串哨兵，该桌结清时按门店和桌台处理待处理结账呼叫。
 - `checkout_orders` 保存订单号、金额及明细快照；`locked=1` 时同一订单只能属于一个结算，阻止取消或拒单。
 - `checkout_audit` 记录创建及确认操作人、时间和原因；`checkout_incidents` 记录异常类型及去除签名的回调字段，供后续核对。
 - `vmq_settings` 保存门店 Vmq 服务、回调地址、账号标识、服务端通信密钥及渠道验证标志和收款码摘要；接口从不回显密钥，数据库和备份须限制访问。保存收款码时同步留存上传的静态码图片（`wechat_image` / `alipay_image` BLOB，单张 ≤2 MB），供桌台直发结算的 `code-image` 接口展示。

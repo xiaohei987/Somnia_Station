@@ -82,8 +82,10 @@ def main():
                         data = dict(item)
                     elif url.endswith('/checkouts/co1/code-image'):
                         # 变更 014：呼叫入口等待态同样优先展示商家留存收款码图片
-                        if call_state['imageOk']:
+                        if call_state['imageOk'] == 'broken':
                             data = {'image': 'iVBORw0KGgo=', 'mime': 'image/png'}
+                        elif call_state['imageOk']:
+                            data = {'image': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'mime': 'image/png'}
                         else:
                             route.fulfill(status=404, content_type='application/json',
                                           body=json.dumps({'code': 3002, 'message': '留存收款码图片不可用', 'data': None}))
@@ -127,6 +129,10 @@ def main():
                 # 变更 014：呼叫入口等待态同样优先展示商家留存收款码图片
                 page.locator('#checkoutQr img.qr-image').wait_for()
                 # 留存图片不可用时回退展示结算单收款码（Vmq 渲染的 SVG）
+                assert page.locator('#checkoutQr img').evaluate('img => img.naturalWidth') == 1
+                call_state['imageOk'] = 'broken'
+                page.get_by_role('button', name='刷新状态').click()
+                page.locator('#checkoutQr svg').wait_for()
                 call_state['imageOk'] = False
                 page.get_by_role('button', name='刷新状态').click()
                 page.locator('#checkoutQr svg').wait_for()
@@ -208,11 +214,22 @@ def main():
                 target = next(t for t in settle_tables if t['tableCode'] == 't-a1b2c3')
                 idle_table = next(t for t in settle_tables if t['tableCode'] == 't-d4e5f6')
                 settle_session = settle_context.request.post(base + '/api/v1/sessions', data={'tableCode': target['tableCode']}).json()['data']
+                conn = sqlite3.connect(Path(directory) / 'somnia.db')
+                try:
+                    conn.execute("UPDATE stores SET payment_mode='vmq' WHERE id='s01'")
+                    conn.commit()
+                finally:
+                    conn.close()
                 settle_order = settle_context.request.post(
                     base + '/api/v1/orders',
                     headers={'Authorization': 'Bearer ' + settle_session['tableToken']},
                     data={'items': [{'dishId': 'd3001', 'skuId': 'd3001-bland', 'quantity': 1, 'confirmedPrice': 500}]}).json()['data']
                 assert settle_order['amount']['total'] == 500
+                for action in ('accept', 'complete'):
+                    response = settle_context.request.post(
+                        base + '/api/v1/merchant/orders/' + settle_order['orderId'] + '/' + action,
+                        headers=settle_headers)
+                    assert response.ok, response.text()
                 settle_page.locator('[data-view=tables]').click()
                 settle_page.wait_for_function("Array.from(document.querySelectorAll('.table-card')).some(x => x.innerText.includes('3号桌') && x.innerText.includes('1 人'))")
                 dining_card = settle_page.locator('.table-card').filter(has_text='3号桌')
@@ -222,9 +239,12 @@ def main():
                 assert dining_card.locator('.acts button[data-settle]').evaluate('el => el.nextElementSibling && el.nextElementSibling.textContent') == '二维码'
                 assert not dining_card.locator('.acts button[data-settle]').is_disabled()
                 assert idle_card.locator('.acts button[data-settle]').is_disabled()
-                settle_preview = {'checkout': None, 'channels': [1, 2], 'tableName': '3号桌', 'totalCents': 500,
-                                  'orders': [{'no': settle_order['no'], 'amount': {'total': 500},
-                                              'items': [{'name': '香菜牛肉', 'specs': ['不辣'], 'quantity': 1}]}]}
+                # 真实接单、出餐、桌态和预览。仅模拟已核验渠道与后续支付网关。
+                dining_card.locator('[data-settle]').click()
+                settle_page.get_by_text('该桌待结订单：1 笔').wait_for()
+                settle_page.get_by_text('应收合计 ¥5.00').wait_for()
+                settle_page.get_by_text('尚无可用收款渠道', exact=False).wait_for()
+                settle_page.locator('[data-sheet-close]').first.click()
                 settle_waiting = {'id': 'co-t1', 'callId': '', 'tableName': '3号桌', 'channel': 1, 'totalCents': 500,
                                   'state': 'waiting', 'manualAmount': True,
                                   'orders': [{'orderNo': settle_order['no'], 'totalCents': 500,
@@ -238,13 +258,15 @@ def main():
                     if url.endswith('/checkouts/co-t1/code-image') or url.endswith('/checkouts/co-t2/code-image'):
                         if settle_state['imageOk']:
                             route.fulfill(status=200, content_type='application/json',
-                                          body=json.dumps({'code': 0, 'message': 'ok', 'data': {'image': 'iVBORw0KGgo=', 'mime': 'image/png'}}))
+                                          body=json.dumps({'code': 0, 'message': 'ok', 'data': {'image': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'mime': 'image/png'}}))
                         else:
                             route.fulfill(status=404, content_type='application/json',
                                           body=json.dumps({'code': 3002, 'message': '留存收款码图片不可用', 'data': None}))
                         return
                     if '/tables/' + target['id'] + '/checkout' in url and route.request.method == 'GET':
-                        data = settle_preview
+                        data = route.fetch().json()['data']
+                        assert data['orders'][0]['status'] == 'completed'
+                        data['channels'] = [1, 2]
                     elif '/tables/' + target['id'] + '/checkout' in url:
                         data = settle_waiting if route.request.post_data_json.get('channel') == 1 else settle_alipay
                     elif url.endswith('/checkouts/co-t1/qr') or url.endswith('/checkouts/co-t2/qr'):
@@ -277,6 +299,10 @@ def main():
                 # 直接向事件通道写入 checkout.paid，验证商家端经现有游标轮询消费（关闭结算页后仍能收到提醒）
                 conn = sqlite3.connect(Path(directory) / 'somnia.db')
                 try:
+                    # 模拟到账事务的持久化结果，抽屉收到事件后应立即重读桌态。
+                    conn.execute("UPDATE orders SET paid_at=CURRENT_TIMESTAMP,customer_cleared_at=CURRENT_TIMESTAMP WHERE id=?",
+                                 (settle_order['orderId'],))
+                    conn.execute("UPDATE dining_tables SET status='free',current_diners=NULL WHERE id=?", (target['id'],))
                     conn.execute('INSERT INTO events (store_id,type,order_id,payload_json,created_at) VALUES (?,?,?,?,?)',
                                  ('s01', 'checkout.paid', '', json.dumps({'checkoutId': 'co-t1', 'tableId': target['id'],
                                                                           'tableName': '3号桌', 'totalCents': 500,
@@ -287,8 +313,9 @@ def main():
                     conn.close()
                 settle_page.get_by_text('结算到账 ¥5.00').wait_for(timeout=15000)
                 settle_page.get_by_text('结算成功').wait_for()
-                # 付款完成不自动释放桌台：桌台卡片保持就餐中
-                assert '就餐中' in dining_card.inner_text()
+                dining_card.locator('.table-status.free').wait_for()
+                assert dining_card.locator('[data-settle]').is_disabled()
+                assert '未完结 0 单' in dining_card.inner_text()
                 settle_context.close()
                 # ---- backend-0003：呼叫结算事件自动弹出结算抽屉，空单时渲染结构化原因提示 ----
                 auto_context = browser.new_context(service_workers='block', viewport={'width': 390, 'height': 844})
@@ -324,8 +351,7 @@ def main():
                 # 空单预览不提供「发起收款」，避免对零金额创建支付单
                 assert auto_page.get_by_role('button', name='发起收款').count() == 0
                 auto_context.close()
-                # ---- 变更 014：超时待核对态不渲染收款码区域，操作仍只有「确认到账/刷新状态」
-                # 两个按钮（变更 013 口径不变）；刷新核对到远端已关闭后提示重新点「结算」发起收款 ----
+                # 待核对态隐藏二维码，验证商家核实未付后关闭旧单和刷新远端关闭状态。
                 review_context = browser.new_context(service_workers='block', viewport={'width': 390, 'height': 844})
                 review_page = review_context.new_page()
                 review_page.on('pageerror', lambda error: errors.append(str(error)))
@@ -338,7 +364,10 @@ def main():
                     if '/service-calls?' in url:
                         data = {'list': [call]}
                     elif '/service-calls/call1/checkout' in url and route.request.method == 'GET':
-                        data = {'checkout': dict(review_item, externalClosedAt='2026-11-14T00:00:00Z' if review_state['closed'] else None)}
+                        data = {'checkout': None, 'channels': [1], 'orders': [], 'hints': ['旧支付单已关闭，可重新结算']} if review_state['closed'] else {'checkout': review_item}
+                    elif url.endswith('/checkouts/co-r1/close'):
+                        review_state['closed'] = True
+                        data = dict(review_item, externalClosedAt='2026-11-14T00:00:00Z')
                     elif url.endswith('/checkouts/co-r1'):
                         data = dict(review_item, externalClosedAt='2026-11-14T00:00:00Z' if review_state['closed'] else None)
                     else:
@@ -358,6 +387,14 @@ def main():
                 assert review_page.get_by_role('button', name='刷新状态').count() == 1
                 assert review_page.get_by_role('button', name='重新发起收款').count() == 0
                 # 刷新状态自动核对远端支付单：已关闭则解锁并提示重新点「结算」发起收款
+                review_page.once('dialog', lambda dialog: dialog.accept())
+                review_page.locator('#checkoutCloseRemote').click()
+                review_page.get_by_text('旧支付单已关闭，可重新结算').wait_for()
+                review_state['closed'] = False
+                review_page.locator('[data-sheet-close]').first.click()
+                review_page.locator('[data-view=calls]').click()
+                review_page.locator('[data-checkout-call=call1]').click()
+                review_page.locator('#checkoutCloseRemote').wait_for()
                 review_state['closed'] = True
                 review_page.get_by_role('button', name='刷新状态').click()
                 review_page.get_by_text('原支付单已关闭').wait_for()

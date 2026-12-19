@@ -120,8 +120,7 @@ def accept_order(order_id: str, staff=Depends(require_merchant)):
 
 @router.post("/merchant/orders/{order_id}/reject", summary="拒单")
 def reject_order(order_id: str, body: RejectBody, staff=Depends(require_merchant)):
-    if not body.reason.strip():
-        raise ApiError(E_PARAM, "请选择拒单原因")
+    # 2026-12-17：原因选填落地到后端——「其他」留空也允许直接拒单（12-11 只改了前端，BUG-06）
     return ok(domain.transition_order(order_id, "reject", staff["id"], body.reason.strip(), store_id=staff["store_id"]))
 
 

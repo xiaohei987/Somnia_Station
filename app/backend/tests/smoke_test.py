@@ -139,6 +139,9 @@ def main() -> int:
     status, payload = call("GET", "/merchant/orders?status=pending_accept", token=merchant_token)
     check("商家待接单列表含新订单", code_of(payload) == 0 and payload["data"]["total"] >= 1)
 
+    _, snapshot = call("GET", "/merchant/tables", token=merchant_token)
+    order_table = next(t for t in snapshot["data"]["list"] if t["name"] == "3号桌")
+    check("下单后桌台置为就餐中", order_table["status"] == "dining" and order_table["openOrderCount"] > 0)
     status, payload = call("POST", "/merchant/orders/%s/accept" % order["orderId"], token=merchant_token)
     check("接单成功 → 制作中", code_of(payload) == 0 and payload["data"]["status"] == "cooking", str(payload)[:200])
     check("接单即视为收款（paidAt 写入）", bool(payload["data"].get("paidAt")))
@@ -187,8 +190,9 @@ def main() -> int:
     status, payload = call("GET", "/merchant/tables", token=merchant_token)
     tables = payload["data"]["list"]
     check("桌台列表", code_of(payload) == 0 and len(tables) >= 5)
-    table_id = tables[0]["id"]
-    check("下单后桌台置为就餐中", any(t["status"] == "dining" for t in tables), str([t["status"] for t in tables]))
+    table_id = order_table["id"]
+    settled = next(t for t in tables if t["id"] == table_id)
+    check("到店付已收款且完成出餐后空闲", settled["status"] == "free" and settled["openOrderCount"] == 0)
     status, payload = call("GET", "/merchant/tables/%s/qrcode" % table_id, token=merchant_token)
     check("二维码接口返回 SVG", code_of(payload) == 0 and payload["data"]["svg"].startswith("<svg"))
     check("二维码指向 /t/<code>", "/t/" + payload["data"]["tableCode"] in payload["data"]["url"])

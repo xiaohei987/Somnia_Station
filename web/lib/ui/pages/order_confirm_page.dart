@@ -16,6 +16,7 @@ import '../../features/order/submit_controller.dart';
 import '../../features/session/dining_mode.dart';
 import '../../features/session/session_controller.dart';
 import '../../features/session/session_models.dart';
+import 'home_tab.dart';
 
 /// 下单确认页（F-W007）：明细 / 就餐人数 / 备注；M2 提供用餐方式选择（F-W015）；
 /// 含售罄菜品或门店未营业时拦截提交。
@@ -29,8 +30,10 @@ class OrderConfirmPage extends ConsumerStatefulWidget {
 }
 
 class _OrderConfirmPageState extends ConsumerState<OrderConfirmPage> {
-  final _dinersController = TextEditingController(text: '1');
+  final _dinersController = TextEditingController();
   final _noteController = TextEditingController();
+  // 默认就餐人数取门店配置（BUG-02）：会话就绪后填一次，不覆盖用户输入。
+  bool _dinersInitialized = false;
   // 默认用餐方式 = 进入桌台时所选（堂食/打包对话框，2026-11-02）。
   late DiningType _diningType = ref.read(diningModeProvider(widget.tableCode)) ==
           DiningMode.takeaway
@@ -50,24 +53,30 @@ class _OrderConfirmPageState extends ConsumerState<OrderConfirmPage> {
     return AsyncView<TableSession>(
       async: sessionAsync,
       onRetry: () => ref.invalidate(sessionProvider(widget.tableCode)),
-      data: (session) => _ConfirmBody(
-        tableCode: widget.tableCode,
-        session: session,
-        dinersController: _dinersController,
-        noteController: _noteController,
-        diningType: _diningType,
-        onDiningTypeChanged: (t) {
-          setState(() => _diningType = t);
-          // 切换同步回会话模式（菜单标题 / 餐桌号页 / 后续默认值联动）。
-          setDiningMode(
-            ref,
-            widget.tableCode,
-            t == DiningType.takeaway
-                ? DiningMode.takeaway
-                : DiningMode.dineIn,
-          );
-        },
-      ),
+      data: (session) {
+        if (!_dinersInitialized) {
+          _dinersInitialized = true;
+          _dinersController.text = '${session.storeDefaultDiners}';
+        }
+        return _ConfirmBody(
+          tableCode: widget.tableCode,
+          session: session,
+          dinersController: _dinersController,
+          noteController: _noteController,
+          diningType: _diningType,
+          onDiningTypeChanged: (t) {
+            setState(() => _diningType = t);
+            // 切换同步回会话模式（菜单标题 / 餐桌号页 / 后续默认值联动）。
+            setDiningMode(
+              ref,
+              widget.tableCode,
+              t == DiningType.takeaway
+                  ? DiningMode.takeaway
+                  : DiningMode.dineIn,
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -106,7 +115,7 @@ class _ConfirmBody extends ConsumerWidget {
           IconButton(
             tooltip: '主页',
             icon: const Icon(Icons.home_outlined),
-            onPressed: () => context.go('/t/$tableCode'),
+            onPressed: () => goHome(context, tableCode),
           ),
         ],
       ),

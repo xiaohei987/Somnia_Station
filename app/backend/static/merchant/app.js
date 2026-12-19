@@ -506,7 +506,10 @@
         '<header class="topbar"><div class="topbar-inner">' +
           '<div class="meta"><h1>' + esc(state.store ? state.store.name : '门店') + '</h1>' +
           '<div class="sub">' + esc(state.user ? state.user.displayName : '') + ' · ' +
-          (state.user && state.user.isTester ? '测试员 · 测试环境' : '商家') + '</div></div>' +
+          // 测试环境标识与 Android 布局（android.js shell）同一规则：显示名已是「测试员」时不再重复。
+          (state.user && state.user.isTester
+            ? (state.user.displayName === '测试员' ? '测试环境' : '测试员 · 测试环境')
+            : '商家') + '</div></div>' +
           '<button class="pill ' + (pending ? 'alert' : '') + '" id="pendingPill">待接单 ' + pending + '</button>' +
           '<button class="pill" id="logoutBtn">退出</button>' +
         '</div></header>' + content +
@@ -958,7 +961,7 @@
           (item.note ? '<br>备注：' + esc(item.note) : '') + '</span><b>¥' + money(item.subtotal) + '</b></div>';
       }).join('');
       finishOrderDetails(sheet, '<h3>订单详情</h3><p>订单号：' + esc(order.no) + '<br>' + (order.diningType === 'takeaway' ? '打包自取 · 取餐号：' + esc(order.pickupNo) : '桌台：' + esc(order.table ? order.table.name : '—')) +
-        '<br>状态：' + statusTag(order.status) + '<br>收款：' + (order.paidAt ? '已收款（' + esc(timeText(order.paidAt)) + '）' : '未收款') + '<br>下单时间：' + esc(order.createdAt) + (order.diningType === 'takeaway' ? '' : '<br>人数：' + order.diners) + '</p>' +
+        '<br>状态：' + statusTag(order.status) + '<br>收款：' + (order.paidAt ? '已收款（' + esc(timeText(order.paidAt)) + '）' : '未收款') + '<br>下单时间：' + esc(timeText(order.createdAt)) + (order.diningType === 'takeaway' ? '' : '<br>人数：' + order.diners) + '</p>' +
         '<div class="items">' + items + '</div><p>整单备注：' + esc(order.note || '无') + '</p><p>合计：¥' + money(order.amount.total) + '</p>' +
         '<button class="btn-line" data-close>关闭</button>');
     }).catch(function (error) {
@@ -1981,11 +1984,11 @@
   }
 
   /* ---------------- 结算抽屉（呼叫页与桌台页共用渲染，F-M014） ----------------
-   * ctx 区分入口：callId=呼叫页结账；tableId=桌台直发（监听自动拉起）。
+   * ctx 区分入口：callId=呼叫页结账；tableId=桌台直发（两者共用监听检查）。
    * 变更 014：所有入口的等待态统一优先展示商家上传的静态收款码图片，留存图片
    * 不可用时回退展示结算单收款码；超时结算单由后端在读取时自动核对远端支付单，
-   * 解锁后重新点「结算」即可再次发起收款（页面不新增按钮）。
-   * 简化口径（变更 013）：操作只保留「确认到账」与「刷新状态」两个按钮；收款监听
+   * 解锁后重新点「结算」即可再次发起收款。
+   * 等待付款时提供「确认到账」与「刷新状态」两个按钮；收款监听
    * （自动拉起与自动到账确认）保留不变，监听在线时服务端确认后经 checkout.paid
    * 事件把已打开的抽屉刷新为成功态。 */
   function openCallCheckout(callId) {
@@ -2009,7 +2012,6 @@
 
   function openTableCheckout(tableId) {
     var sheet = openSheet('<h3>桌台结算</h3><p role="status">正在获取结算信息…</p>');
-    prepareCheckoutListener();
     openCheckoutEngine(sheet, {
       tableId: tableId,
       preview: function () { return api('/merchant/tables/' + encodeURIComponent(tableId) + '/checkout'); },
@@ -2024,12 +2026,13 @@
 
   /* F-M014：打开桌台结算抽屉时检查收款通知监听；离线时经 somnia://listener-start 深链
    * 自动拉起（与呼叫页开关同机制），失败仅在页面提示、不阻塞收款码展示。 */
-  function prepareCheckoutListener() {
+  function prepareCheckoutListener(sheet) {
     state.checkoutListenerNote = '';
     if (!state.user) { return; }
-    if (state.user.isTester) { state.checkoutListenerNote = '测试环境不支持真实收款监听，到账需商家人工核对确认。'; return; }
+    if (state.user.isTester) { state.checkoutListenerNote = '测试环境不支持真实收款和监听。'; return; }
     loadVmqStatus();
     window.setTimeout(function () {
+      if (sheet !== sheetNode || !state.user || state.user.isTester) { return; }
       if (state.vmqStatus === 'online') { state.checkoutListenerNote = ''; return; }
       var isApp = /SomniaStationApp\//.test(navigator.userAgent);
       if (isApp && window.location.protocol === 'https:' && !listenerAuthorizing) {
@@ -2038,10 +2041,17 @@
       } else {
         state.checkoutListenerNote = state.vmqMessage || '收款监听未开启，请在 Android 商家 App 中开启本机监听。';
       }
+      var note = sheet.querySelector('[data-listener-note]');
+      if (note) { note.textContent = state.checkoutListenerNote; note.hidden = false; }
     }, 1500);
   }
 
   function openCheckoutEngine(sheet, ctx) {
+    prepareCheckoutListener(sheet);
+    function listenerNote() {
+      return '<p data-listener-note class="muted" role="status"' + (state.checkoutListenerNote ? '' : ' hidden') + '>' +
+        esc(state.checkoutListenerNote) + '</p>';
+    }
     function showError(error) {
       if (replaceSheet(sheet, '<h3>桌台结账</h3><p role="alert">' + esc(error.message || '连接失败，请刷新重试') + '</p><button class="btn-line" id="checkoutRetry">重试</button>')) {
         sheet.querySelector('#checkoutRetry').onclick = function () { load(); };
@@ -2050,18 +2060,18 @@
     function showCheckout(item) {
       var status = { creating: '正在创建收款单', waiting: '等待付款确认', review: '待商家核对', paid: '结算成功', closed: '结算已关闭' };
       var body = '<h3>' + esc(item.tableName || '桌台') + '结账</h3><p>应收 <strong>¥' + money(item.totalCents) + '</strong> · ' + (item.channel === 1 ? '微信' : '支付宝') + '</p>' +
-        (state.checkoutListenerNote ? '<p class="muted" role="status">' + esc(state.checkoutListenerNote) + '</p>' : '') +
+        listenerNote() +
         '<p role="status">' + esc(status[item.state] || item.state) + '</p>';
       if (item.state === 'waiting') {
         // 变更 014：所有结算入口统一展示商家上传的静态收款码图片（所见即商家自己的码，
         // 顾客须手输金额）；留存图片不可用时回退展示结算单收款码。
         body += '<div class="qr-box" id="checkoutQr" aria-label="顾客付款二维码">正在加载收款码…</div>' +
-          (ctx.tableId || item.manualAmount ? '<p role="alert"><strong>请提醒顾客准确输入 ¥' + money(item.totalCents) + '，金额必须一致。</strong></p>' : '') +
+          '<p role="alert"><strong>请提醒顾客准确输入 ¥' + money(item.totalCents) + '，金额必须一致。</strong></p>' +
           '<p class="muted">顾客支付到账后请点「确认到账」；监听在线时服务端确认到账后本页会自动变为成功。</p>';
       } else if (item.state === 'review') {
         // 变更 014：区分「超时未核对 / 已解锁 / 创建结果未知」，恢复方式是重新点「结算」。
         body += '<p class="muted">' + esc(item.externalClosedAt ? '原支付单已关闭；顾客未支付请重新点「结算」发起收款。'
-          : item.externalOrderId ? '收款支付单已超时，可点「刷新状态」核对远端支付单；顾客已支付的请点「确认到账」。'
+          : item.externalOrderId ? '收款支付单已超时或需核对，请点「刷新状态」查询。核实实际到账后才能点「确认到账」。'
           : '支付单创建结果未确认，请联系部署人员核对；顾客已支付的请点「确认到账」。') + '</p>';
       } else if (item.state === 'creating') {
         body += '<p class="muted">正在创建收款单，请稍后点「刷新状态」。</p>';
@@ -2073,12 +2083,32 @@
             return esc(line.name + (specs.length ? '（' + specs.join(' / ') + '）' : '') + ' × ' + line.quantity + (line.note ? '，备注：' + line.note : ''));
           }).join('、') + '</p></div>';
       }).join('');
+      if (item.state === 'review' && item.externalOrderId && !item.externalClosedAt) {
+        body += '<button class="btn-line" id="checkoutCloseRemote">核实未付款后关闭旧支付单</button>';
+      }
+      if (item.state === 'review' && item.externalClosedAt) {
+        body += '<button class="btn-line" id="checkoutPreview">返回结算预览</button>';
+      }
       if (item.state === 'waiting' || item.state === 'review') {
         body += '<button class="btn-block" id="manualConfirm">确认到账</button>';
       }
       body += '<button class="btn-line" id="checkoutRefresh">刷新状态</button>';
       if (!replaceSheet(sheet, body)) { return; }
       state.checkoutSheet = { id: item.id, refresh: function () { refresh(item.id); } };
+      var closeRemote = sheet.querySelector('#checkoutCloseRemote');
+      if (closeRemote) { closeRemote.onclick = function () {
+        if (!window.confirm('请先核实顾客未付款，且已停止扫码。确认关闭旧支付单？')) { return; }
+        closeRemote.disabled = true;
+        api('/merchant/checkouts/' + encodeURIComponent(item.id) + '/close', { method: 'POST', body: {} })
+          .then(function (result) {
+            if (sheet !== sheetNode) { return; }
+            if (result.state === 'review' && result.externalClosedAt) { load(); return; }
+            showCheckout(result);
+            if (result.state === 'review') { toast('未能核实旧支付单已关闭，请核对到账情况'); }
+          }).catch(showError);
+      }; }
+      var preview = sheet.querySelector('#checkoutPreview');
+      if (preview) { preview.onclick = load; }
       var manual = sheet.querySelector('#manualConfirm');
       if (manual) { manual.onclick = function () {
         if (!window.confirm('确认顾客已实际支付 ¥' + money(item.totalCents) + '？')) { return; }
@@ -2091,28 +2121,38 @@
         var box = sheet.querySelector('#checkoutQr');
         // 变更 014：所有结算入口统一优先展示商家上传的静态收款码图片；
         // 留存图片不可用时回退展示结算单收款码。
-        api('/merchant/checkouts/' + encodeURIComponent(item.id) + '/code-image').then(function (data) {
-          if (sheet === sheetNode && box && sheet.querySelector('#checkoutQr') === box) {
-            box.innerHTML = '<img class="qr-image" alt="商家收款码图片" src="data:' + esc(data.mime || 'image/png') + ';base64,' + data.image + '">';
-          }
-        }).catch(function () {
+        function fallbackQr() {
+          if (sheet !== sheetNode || !box || sheet.querySelector('#checkoutQr') !== box) { return; }
+          box.textContent = '正在加载备用收款码…';
           api('/merchant/checkouts/' + encodeURIComponent(item.id) + '/qr').then(function (data) {
             if (sheet === sheetNode && box && sheet.querySelector('#checkoutQr') === box) { box.innerHTML = data.svg; }
           }).catch(function (error) {
             if (sheet === sheetNode && box && sheet.querySelector('#checkoutQr') === box) { box.textContent = error.message || '收款码暂不可用，请刷新重试'; }
           });
-        });
+        }
+        api('/merchant/checkouts/' + encodeURIComponent(item.id) + '/code-image').then(function (data) {
+          if (sheet !== sheetNode || !box || sheet.querySelector('#checkoutQr') !== box) { return; }
+          var image = document.createElement('img');
+          image.className = 'qr-image';
+          image.alt = '商家收款码图片';
+          image.onerror = fallbackQr;
+          image.src = 'data:' + (data.mime || 'image/png') + ';base64,' + data.image;
+          box.textContent = '';
+          box.appendChild(image);
+        }).catch(fallbackQr);
       }
       if (item.state === 'paid') { ctx.onPaid(); }
     }
     function refresh(id) { api('/merchant/checkouts/' + encodeURIComponent(id)).then(showCheckout).catch(showError); }
     function load() {
+      if (sheet !== sheetNode) { return; }
+      state.checkoutSheet = null;
       ctx.preview().then(function (data) {
         if (data.checkout) { showCheckout(data.checkout); return; }
         var orders = data.orders || [], channels = data.channels || [];
         var tableName = data.tableName || (orders.length && orders[0].table ? orders[0].table.name : '桌台');
         var html = '<h3>' + esc(tableName) + '结账</h3>' +
-          (state.checkoutListenerNote ? '<p class="muted" role="status">' + esc(state.checkoutListenerNote) + '</p>' : '') +
+          listenerNote() +
           '<p>该桌待结订单：' + orders.length + ' 笔</p>' +
           orders.map(function (order) { return '<div class="card"><strong>' + esc(order.no) + ' · ¥' + money(order.amount.total) + '</strong><p>' +
             (order.items || []).map(function (item) { return esc(item.name + (item.specs && item.specs.length ? '（' + item.specs.join(' / ') + '）' : '') + ' × ' + item.quantity + (item.note ? '，备注：' + item.note : '')); }).join('、') + '</p></div>'; }).join('') +
@@ -2358,6 +2398,9 @@
 
   function openSheet(inner) {
     closeSheet();
+    // 快速重开时移除退场中的旧面板，避免同名控件和旧收款码同时存在。
+    var leaving = document.querySelector('.sheet[data-leaving]');
+    if (leaving) { leaving.remove(); }
     sheetReturnFocus = document.activeElement;
     sheetNode = document.createElement('div');
     sheetNode.className = 'sheet';
@@ -2371,7 +2414,8 @@
     }
     document.body.appendChild(sheetNode);
     $mask.classList.add('show');
-    requestAnimationFrame(function () { sheetNode.classList.add('show'); });
+    var opening = sheetNode;
+    requestAnimationFrame(function () { if (opening === sheetNode) { opening.classList.add('show'); } });
     $mask.onclick = closeSheet;
     sheetNode.querySelector('[data-sheet-close]').onclick = closeSheet;
     if (!sheetHistoryActive) {
@@ -2385,6 +2429,8 @@
   function hideSheetNode() {
     var node = sheetNode;
     node.classList.remove('show');
+    node.setAttribute('data-leaving', '');
+    node.setAttribute('inert', '');
     $mask.classList.remove('show');
     sheetNode = null;
     state.checkoutSheet = null;

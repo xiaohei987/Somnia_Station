@@ -8,7 +8,7 @@ from fastapi.responses import Response
 
 from .. import db, domain, qr
 from ..deps import client_base_url, require_merchant, require_merchant_flexible
-from ..errors import ApiError, E_NOT_FOUND, E_PARAM, E_TABLE_DUP, ok
+from ..errors import ApiError, E_NOT_FOUND, E_PARAM, E_STATUS_CONFLICT, E_TABLE_DUP, ok
 from ..schemas import StoreUpdate, TableCreate, TableUpdate
 from ..serializers import category_dto, store_dto, table_dto
 from ..utils import now_iso, short_id
@@ -136,7 +136,10 @@ def update_table(table_id: str, body: TableUpdate, staff=Depends(require_merchan
         raise ApiError(E_PARAM, "没有需要更新的字段")
     sets["updated_at"] = now_iso()
     assignments = ", ".join("%s=?" % k for k in sets)
-    db.execute("UPDATE dining_tables SET %s WHERE id=?" % assignments, tuple(sets.values()) + (table_id,))
+    with db.write() as conn:
+        conn.execute("UPDATE dining_tables SET %s WHERE id=?" % assignments, tuple(sets.values()) + (table_id,))
+        if body.enabled or body.status is not None:
+            db.sync_table_occupancy(conn, staff["store_id"], table_id)
     return ok(table_dto(db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,))))
 
 
@@ -147,10 +150,15 @@ def delete_table(table_id: str, staff=Depends(require_merchant)):
         raise ApiError(E_NOT_FOUND, "桌台不存在")
     # 物理删除：桌台会话随桌清理；历史订单/服务呼叫按 table_id 关联桌名，删除前把桌名快照写入记录行，
     # 序列化时行存在优先用实时桌名，行已删则回退快照，历史展示不受影响。
-    db.execute("UPDATE orders SET table_name=? WHERE table_id=? AND table_name IS NULL", (table["name"], table_id))
-    db.execute("UPDATE service_calls SET table_name=? WHERE table_id=? AND table_name IS NULL", (table["name"], table_id))
-    db.execute("DELETE FROM table_sessions WHERE table_id=?", (table_id,))
-    db.execute("DELETE FROM dining_tables WHERE id=?", (table_id,))
+    with db.write() as conn:
+        if conn.execute("SELECT 1 FROM orders WHERE store_id=? AND table_id=? AND dining_type='dine_in'"
+                        " AND payment_origin='vmq' AND paid_at IS NULL AND status!='cancelled' LIMIT 1",
+                        (staff["store_id"], table_id)).fetchone():
+            raise ApiError(E_STATUS_CONFLICT, "该桌仍有待结算订单，请完成结算或取消订单后再删除")
+        conn.execute("UPDATE orders SET table_name=? WHERE table_id=? AND table_name IS NULL", (table["name"], table_id))
+        conn.execute("UPDATE service_calls SET table_name=? WHERE table_id=? AND table_name IS NULL", (table["name"], table_id))
+        conn.execute("DELETE FROM table_sessions WHERE table_id=?", (table_id,))
+        conn.execute("DELETE FROM dining_tables WHERE id=?", (table_id,))
     return ok({"deleted": table_id})
 
 
@@ -160,9 +168,8 @@ def release_table(table_id: str, staff=Depends(require_merchant)):
     if not table:
         raise ApiError(E_NOT_FOUND, "桌台不存在")
     # 2026-11-12：释放 = 清空本桌本轮经营——未完结（未收款）堂食订单自动取消为 0，
-    # 顾客端订单页全部清除不留记录；商家端订单记录与统计保留。结算快照锁定中的订单不处理。
+    # 顾客端订单页全部清除不留记录；商家端订单记录与统计保留。有结算锁或已出餐待结算单时拒绝释放。
     cleanup = domain.release_table_orders(staff["store_id"], table_id, staff["id"])
-    db.execute("UPDATE dining_tables SET status='free', current_diners=NULL, updated_at=? WHERE id=?", (now_iso(), table_id))
     data = table_dto(db.query_one("SELECT * FROM dining_tables WHERE id=?", (table_id,)))
     data["releaseCleanup"] = cleanup
     return ok(data)

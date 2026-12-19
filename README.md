@@ -50,6 +50,7 @@ Somnia_Station/
 │   │   └── data-model.md        # 后端数据模型（SQLite）
 │   ├── adr/                     # 架构决策记录：web-/app-/backend- 前缀，编号按端独立递增
 │   ├── plan/                    # 开发计划索引与历史归档
+│   ├── test/                    # 自动化测试清单、实跑记录与回归指引（人工检查写在发布 / 部署检查表和计划里）
 │   ├── deploy-on-phone.md       # 手机使用与部署指南
 │   ├── install-package.md       # 安装包、静默部署与 App 更新发布
 │   └── screenshots/             # 界面 / APK / 模拟器验收截图
@@ -72,6 +73,7 @@ Somnia_Station/
    - `api/`：接口文档（**正式版已落地：`docs/spec/api/` 的 `backend-*`**；顾客端草案为 `web-*`；草案源头见 `docs/prd/prd-api-draft.md`）；
    - `changes/`：变更文档（`web/`、`app/`、`backend.md`），**任何** PRD/spec/ADR 的修改都必须在此登记；
 3. **ADR**（`docs/adr/`）：记录技术决策「为什么这样选」，文件名带端前缀。顾客端 web-0001（技术栈选型）、web-0002（订单状态刷新机制）、web-0003（桌台会话与鉴权处理）已 **Accepted**（2026-11-01）；商家端 app-0001 仍为 Proposed 待讨论；后端 backend-0001 已按 MVP 落地（Accepted，待评审）。
+4. **test**（`docs/test/`）：自动化测试清单——覆盖点、运行方式、实跑记录与回归指引。人工检查（真机、部署后冒烟）写在[安装包文档](docs/install-package.md) §9.3 的发布检查表、[手机部署](docs/deploy-on-phone.md)和计划的「执行结果」里，不立用例文档。
 
 流程约定：PRD 定稿 → 拆解 spec（features + api）→ ADR 评审通过 → 搭建工程开发。开发期间的需求/设计变更：先改 PRD 或 spec，再登记到 `docs/spec/changes/` 对应端日志。
 
@@ -80,6 +82,7 @@ Somnia_Station/
 - 主分支 `main`；功能分支 `feature/<端>-<简述>`；文档分支 `docs/<简述>`；
 - 提交信息前缀：`docs:` / `feat(web):` / `feat(app):` / `fix:` / `chore:`；
 - 修改 PRD 或 spec 的合并请求必须同步更新对应端 `changes/`；
+- 测试发现问题就修复：按[测试文档目录](docs/test/README.md)「缺陷修复约定」执行（修复 + 回归 + 能部署的及时部署复验；APK 发版另行安排）；
 - 文档语言：中文。
 
 ## 当前进展

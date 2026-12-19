@@ -9,6 +9,7 @@ class TableSession {
     required this.storeAnnouncement,
     required this.storeOpen,
     this.tableEnabled = true,
+    this.storeDefaultDiners = 2,
   });
 
   final String tableToken;
@@ -19,6 +20,9 @@ class TableSession {
   final String storeAnnouncement;
   final bool storeOpen;
   final bool tableEnabled;
+
+  /// 门店默认就餐人数（BUG-02：确认页默认值取门店配置，不再硬编码 1）。
+  final int storeDefaultDiners;
 
   /// 首屏标题「门店名 · 桌台号」（F-W001）。
   String get title => '$storeName · $tableName';
@@ -35,6 +39,7 @@ class TableSession {
       storeName: store['name'] as String,
       storeAnnouncement: (store['announcement'] ?? '') as String,
       storeOpen: (store['open'] ?? true) as bool,
+      storeDefaultDiners: (store['defaultDiners'] as num?)?.toInt() ?? 2,
     );
   }
 
@@ -46,6 +51,7 @@ class TableSession {
           'name': storeName,
           'announcement': storeAnnouncement,
           'open': storeOpen,
+          'defaultDiners': storeDefaultDiners,
         },
       };
 }

@@ -275,7 +275,16 @@ def test_table_direct_checkout_flow_and_paid_event(env):
     token = client.post('/api/v1/sessions', json={'tableCode': 't-a1b2c3'}).json()['data']['tableToken']
     customer = {'Authorization': 'Bearer ' + token}
     order = client.post('/api/v1/orders', headers=customer, json={'items': [{'dishId': 'd3001', 'skuId': 'd3001-bland', 'quantity': 1, 'confirmedPrice': 500}]}).json()['data']
-    assert next(t for t in client.get('/api/v1/merchant/tables', headers=manager).json()['data']['list'] if t['id'] == table['id'])['hasActiveSession'] is True
+    for action in ('accept', 'complete'):
+        assert client.post('/api/v1/merchant/orders/' + order['orderId'] + '/' + action, headers=manager).status_code == 200
+    release = '/api/v1/merchant/tables/' + table['id'] + '/release'
+    assert client.post(release, headers=manager).status_code == 409
+    table_path = '/api/v1/merchant/tables/' + table['id']
+    assert client.delete(table_path, headers=manager).status_code == 409
+    for enabled in (False, True):
+        assert client.put(table_path, headers=manager, json={'enabled': enabled}).status_code == 200
+    current = next(t for t in client.get('/api/v1/merchant/tables?status=dining', headers=manager).json()['data']['list'] if t['id'] == table['id'])
+    assert current['hasActiveSession'] and current['openOrderCount'] == 1
     preview = client.get(path, headers=manager).json()['data']
     assert preview['checkout'] is None and preview['channels'] == [1, 2] and preview['tableName']
     assert [o['orderId'] for o in preview['orders']] == [order['orderId']] and preview['totalCents'] == order['amount']['total']
@@ -294,9 +303,9 @@ def test_table_direct_checkout_flow_and_paid_event(env):
     fields['sign'] = hashlib.md5((''.join(fields.values()) + 'private-key').encode()).hexdigest()
     assert client.get('/api/v1/vmq/notify/s01', params=fields).text == 'success'
     assert db.query_one('SELECT paid_at FROM orders WHERE id=?', (order['orderId'],))['paid_at']
-    # 付款完成不自动释放桌台、不改变订单流转状态；桌台直发结算也不处理结账呼叫
-    assert db.query_one('SELECT status FROM dining_tables WHERE id=?', (table['id'],))['status'] == 'dining'
-    assert db.query_one("SELECT status FROM service_calls WHERE id=?", (call['id'],))['status'] == 'pending'
+    # 结清后空桌，桌台直发也应同步处理同桌的结账呼叫。
+    assert db.query_one('SELECT status FROM dining_tables WHERE id=?', (table['id'],))['status'] == 'free'
+    assert db.query_one("SELECT status FROM service_calls WHERE id=?", (call['id'],))['status'] == 'resolved'
     event = db.query_one("SELECT payload_json FROM events WHERE type='checkout.paid' AND store_id='s01'")
     payload = json.loads(event['payload_json'])
     assert payload['checkoutId'] == created['id'] and payload['tableId'] == table['id']
@@ -462,6 +471,7 @@ def test_call_entry_checkout_serves_stored_code_image(env):
     call = client.post('/api/v1/service-calls', headers=customer, json={'kind': 'bill'}).json()['data']
     created = client.post('/api/v1/merchant/service-calls/' + call['id'] + '/checkout', headers=manager, json={'channel': 1}).json()['data']
     assert created['state'] == 'waiting' and created['callId'] == call['id']
+    assert client.post('/api/v1/merchant/tables/' + _table_id(client, manager) + '/release', headers=manager).status_code == 409
     image = client.get('/api/v1/merchant/checkouts/' + created['id'] + '/code-image', headers=manager).json()['data']
     assert image['mime'] == 'image/png' and base64.b64encode(b'\x89PNG\r\n\x1a\nfake-image').decode() in image['image']
 
@@ -533,3 +543,20 @@ def test_call_path_replacement_after_verified_closure(env):
     assert old_row and old_row['locked'] == 0
     assert db.query_one("SELECT amount_reserved FROM table_checkouts WHERE id=?", (first['id'],))['amount_reserved'] == 0
     assert db.query_one("SELECT amount_reserved FROM table_checkouts WHERE id=?", (second['id'],))['amount_reserved'] == 1
+
+
+def test_first_call_preview_recovers_expired_waiting_checkout(env):
+    client, manager, fake = env
+    _provision_table_channels()
+    token = client.post('/api/v1/sessions', json={'tableCode': 't-a1b2c3'}).json()['data']['tableToken']
+    customer = {'Authorization': 'Bearer ' + token}
+    order = client.post('/api/v1/orders', headers=customer,
+                        json={'items': [{'dishId': 'd3001', 'skuId': 'd3001-bland', 'quantity': 1, 'confirmedPrice': 500}]}).json()['data']
+    call = client.post('/api/v1/service-calls', headers=customer, json={'kind': 'bill'}).json()['data']
+    path = '/api/v1/merchant/service-calls/' + call['id'] + '/checkout'
+    created = client.post(path, headers=manager, json={'channel': 1}).json()['data']
+    db.execute("UPDATE table_checkouts SET external_expires_at='2000-01-01' WHERE id=?", (created['id'],))
+    fake.remote_state = -1
+    preview = client.get(path, headers=manager).json()['data']
+    assert preview['checkout'] is None and preview['orders'][0]['orderId'] == order['orderId']
+    assert client.post(path, headers=manager, json={'channel': 1}).json()['data']['state'] == 'waiting'

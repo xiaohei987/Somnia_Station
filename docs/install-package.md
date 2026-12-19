@@ -162,7 +162,9 @@ Android 监听版本源码位于 `mobile/app/`，要求 Android 6.0（API 23）�
 
 旧配对版本曾在一台 Android 16 小米设备上安装并验证权限开启、设备配对、心跳在线、权限关闭后的心跳超时离线、重新授权及更新安装后的重连；并通过临时测试包在手机上直接向通知服务注入合成样例，验证隔离 Vmq 和临时后端的签名回调及重复更新核对。另用隔离测试包名映射验证了 Android 系统发布和投递合成通知；上述测试均非真实支付应用的系统通知。尚未进行真实支付账户到账和通知样本验收，不应据此声称监听可靠或用于正式商用。
 
-2026-12-10：云端部署（`https://123.207.16.185`）的安装包已重建为 v1.2.1（versionCode 6，minSdk 23，targetSdk 34，约 53 KB），内置该地址且不烘焙证书指纹（新服务器使用公开可信证书），已放入固定文件名的两个槽位 `app/backend/static/download/SomniaStation-1.0.0.apk` 与 `app/backend/release/SomniaStation-1.0.0.apk`——`/download/SomniaStation.apk` 现在提供的就是这个版本；上文 1.0.0 的包信息与 SHA256 仅对应历史版本。签名库由部署方在本机保管并须备份（不是上文的 `somnia-release.jks`），与测试手机上原先安装的 v1.2.0 是同一把钥匙，因此可原位覆盖安装；装有其它签名（如 1.0.0）的手机需先卸载再装。真机（小米 2410DPN6CC / Android 17）验证：原位覆盖安装后已保存地址与登录态保留，冷启动直连、退出重登、接单 / 出餐完成的原生二次确认、桌台码与结算预览抽屉均正常；收款监听的配对、真实收款码核验与到账验收尚未完成。
+2026-12-10：云端部署（`https://123.207.16.185`）的安装包已重建为 v1.2.1（versionCode 6，minSdk 23，targetSdk 34，约 53 KB），内置该地址且不烘焙证书指纹（新服务器使用公开可信证书），已放入固定文件名的两个槽位 `app/backend/static/download/SomniaStation-1.0.0.apk` 与 `app/backend/release/SomniaStation-1.0.0.apk`——`/download/SomniaStation.apk` 当时提供的就是这个版本（2026-12-16 起改为 v1.3.1，见下一段）；上文 1.0.0 的包信息与 SHA256 仅对应历史版本。签名库由部署方在本机保管并须备份（不是上文的 `somnia-release.jks`），与测试手机上原先安装的 v1.2.0 是同一把钥匙，因此可原位覆盖安装；装有其它签名（如 1.0.0）的手机需先卸载再装。真机（小米 2410DPN6CC / Android 17）验证：原位覆盖安装后已保存地址与登录态保留，冷启动直连、退出重登、接单 / 出餐完成的原生二次确认、桌台码与结算预览抽屉均正常；收款监听的配对、真实收款码核验与到账验收尚未完成。
+
+2026-12-16：`/download/SomniaStation.apk` 已同步为现行正式版 v1.3.1（versionCode 8，74537 字节，SHA-256 见 §9.6），与本机 `app/backend/static/download/SomniaStation-1.0.0.apk` 槽位文件、更新接口和 Gitee Release 的包一致；`app/backend/release/SomniaStation-1.0.0.apk` 没有动，仍是 2026-12-10 的 v1.2.1 包。装有旧签名 v1.2.1 的手机不能原地升级到 v1.3.x，需先卸载再装。核对记录见[测试文档 004](test/004-后端与顾客端自动化测试清单.md) §2.4 的巡检脚本（`server_inspect.py` 安装包项）和[手机部署](deploy-on-phone.md) §10.3。
 
 ## 九、商家 App 更新系统（v1.3.0 起）
 
@@ -207,9 +209,11 @@ bash app/backend/mobile/build_apk.sh
 aapt2 dump badging <apk> | grep -E "package|versionCode|versionName"
 aapt2 dump resources <apk> | grep -E "update_channel|update_service_base|default_server_base"
 apksigner verify --verbose <apk>
+aapt2 dump permissions <apk> | grep VIBRATE      # 新单与呼叫提醒的震动依赖该权限
+aapt2 dump badging <apk> | grep application-label  # 应为「Somnia 点餐」，无乱码
 ```
 
-正式发版前必须确认：`versionCode` 比已发布最大值 +1、渠道与 `prerelease` 一致、更新服务地址为官方 HTTPS、签名库与手机上已安装版本一致。签名库丢失将导致所有设备无法覆盖更新；签名库和口令只从环境变量或密钥服务读取，不写入仓库。
+正式发版前必须确认：`versionCode` 比已发布最大值 +1、渠道与 `prerelease` 一致、更新服务地址为官方 HTTPS、签名库与手机上已安装版本一致；权限清单里有 `android.permission.VIBRATE`，`application-label` 为「Somnia 点餐」且无乱码（2026-12-19 起）。签名库丢失将导致所有设备无法覆盖更新；签名库和口令只从环境变量或密钥服务读取，不写入仓库。
 
 ### 9.2 生成 update.json
 
@@ -227,12 +231,36 @@ python scripts/make_update_manifest.py \
 
 ### 9.3 Gitee 公开 Release 发布检查表
 
+发版前先做两件事：跑完[测试文档 004](test/004-后端与顾客端自动化测试清单.md) §7「每次发版」的自动化全量；做一份当次备份（数据库连 WAL、上传图片、`tls`、单元文件，命令见[手机部署](deploy-on-phone.md) §10.3「当次在线备份」），并另存上一版代码包。每次发版把执行结果追加到 §9.6。
+
 1. 使用维护人指定的公开仓库 `xiaoheiyaya/somnia_-station`（显示名 `Somnia_Station`，默认分支 `main`）。该仓库同时承载源码，因此发布只新增 Release 资产：每个 Release 只上传 APK、`update.json` 和校验文件；不把密钥、部署配置或内部文档放入 Release 资产。
 2. 创建 tag `v{versionName}`，上传 `SomniaStation-{versionName}.apk`、`update.json`、可选 `.apk.sha256`；正式版取消“预发布”，测试版勾选“预发布”。
 3. 匿名验证：退出登录/无 Cookie 下载 APK 与 `update.json` 成功；核对 SHA-256、字节大小、`apkUrl` 主机与文件名、`channel` 与 `prerelease` 一致。发布后资产不可变，修正只能发更高 `versionCode`。
 4. 配置官方后端 `SOMNIA_APP_UPDATE_REPO=<owner>/<repo>`（必要时调整 `SOMNIA_APP_UPDATE_CACHE_TTL` / `SOMNIA_APP_UPDATE_STALE_TTL`），等待缓存过期或重启服务；分别请求 `/api/v1/app/update?channel=stable` 与 `?channel=beta`，确认不串版本。
 5. 真机：在上一版本设备上触发检查，完成下载、签名校验、系统安装器和冷启动，确认版本号更新且已保存地址、登录态、本机监听数据保留。
 6. 发布后观察后端日志的成功/失败分类、Gitee 下载情况与商家反馈；保留 APK 与 `update.json` 本地副本。
+7. 真机（接着第 5 条，同一次做完）：新单和服务呼叫各触发一次，确认有提示音和震动；开启勿扰后没有声音和震动，toast 和角标照常。震动依赖 `VIBRATE` 权限，2026-12-19 才补进真实清单，下一次发版是第一次复验。
+8. Android 专用布局：这次部署的商家 H5 含 `android.css` / `android.js` 的改动，或者发了新 APK 时，在 App 里过一遍订单、菜品、桌台、设置页：按钮位置和文案正常，键盘弹起后「保存」按钮能滚到，底部导航不挡最后一张订单卡。
+9. 设置页「下线店铺」「上线店铺」各点一次，按钮不应停留在禁用状态。这个问题只出现过一次、没有复现，再出现时记下复现步骤。
+10. 同步下载入口：把新包放进本机 `app/backend/static/download/SomniaStation-1.0.0.apk` 槽位并执行 `publish_apk.sh`，从外网重新下载，核对 SHA-256 和版本号。`deploy.sh` 会用本地槽位文件覆盖线上的下载入口，槽位不更新就会把旧包带上去。
+11. 发布前确认源码已提交并推送到公开仓库的 `main`，这样 Release 页面自动生成的源码归档才和 APK 对得上。
+12. 发新 APK 时，在真机上过一遍只能在 App 上做的检查（Web 层的业务与数据结果已由[测试文档 004](test/004-后端与顾客端自动化测试清单.md) 的浏览器脚本覆盖，见[测试文档 001](test/001-商家端常规功能真机测试.md) §3，不再人工重复）：
+
+    | 项（原 001 编号） | 检查内容 |
+    | --- | --- |
+    | 版本（P-1） | 系统设置里应用「Somnia 点餐」的版本号与安装包一致；H5 设置页「当前版本」显示同一版本（依赖原生桥 `appVersion()`） |
+    | 提醒条件（P-4） | 媒体音量调到能听见、震动打开、关闭系统静音与勿扰；记下当时的音量、震动、勿扰状态（第 7 条的声音与震动回归以此为前提） |
+    | 相册选图（D-3） | 编辑菜品点「选择图片」调起系统选择器（标题应为「选择菜品图片」；MIUI 照片选择器实际标题可能是「安全访问」且只列图片，无法选 PDF）；选一张 JPG，显示「上传中…」→「图片已上传」，保存后卡片和顾客页显示图片 |
+    | 下载二维码（T-4） | 桌台「二维码」→「下载二维码 PNG（可打印 / 存相册）」：toast 以「已保存到「下载」：」开头并带文件名，系统「下载」目录里能打开该 PNG；若弹权限请求，不允许并记下 |
+    | 打开点餐页（T-5） | 点「在新窗口打开点餐页」：系统浏览器打开顾客页并显示「XX 烧烤 · 桌台名」，首次进入出「请选择用餐方式」 |
+    | 系统确认框（A-1） | 触发一个确认框（如删除菜品、更换桌台码、接单）：标题「确认」、按钮「确定 / 取消」；点「取消」不执行 |
+    | 返回键（A-2） | ① 弹层打开时按返回只关弹层 ② 在页面内按返回沿网页历史后退 ③ 停在订单页、没有可返回历史时按返回退出 App，再打开还是登录状态 |
+    | 键盘与固定栏（A-3） | 打开「新增菜品」弹层点名称、描述输入框：真实输入法弹起后「保存」按钮不被挡住、能滚到；订单页滚到最底部，底部导航不挡最后一张订单卡和「加载更多」 |
+    | 横屏（A-4） | 把手机转横屏：App 应固定竖屏（记「不适用」）；若进入横屏，内容不重叠、按钮不被裁掉 |
+    | 两日提示（O-5②） | Android 专用布局订单页顶部显示「今天与昨天」提示（通用布局是列表底部「仅显示近两天订单…」） |
+    | 提醒能力报告（E-5） | 测试员工作台「检查提醒能力」：真机报告的通知权限与振动接口符合实际，并说明后台推送和声音无法仅靠检查确认 |
+
+    数据约定：只在演示门店里用 `测试-` 前缀的数据，模块内删除；不改种子菜品的名称、价格、图片、描述，售罄 / 下架状态测完改回；**不更换现有 6 张种子桌台的桌台码**；门店名称、公告、默认就餐人数改前记下原值（种子值：名称「XX 烧烤」、公告「今日推荐：香菜牛肉 / 掌中宝 / 烤韭菜；本店支持线下收款」、默认人数 2），收尾改回，勿扰保持关闭；门店须处于「在线营业」；订单在界面上删不掉，会留在近两天列表和统计里，认准桌台和下单时间；测试员操作只影响测试门店，结束时点「重置测试数据」清掉。第 7、8、9 条已经覆盖的震动、布局、下线按钮不重复做；结论写一句追加到 §9.6。
 
 ### 9.4 回滚与紧急停止
 
@@ -256,4 +284,12 @@ python scripts/make_update_manifest.py \
 - 真机（Xiaomi 2410DPN6CC / Android 17）：v1.3.0(7) → 真实 Gitee 检查/下载/校验 → MIUI 系统安装器覆盖 → v1.3.1(8)，登录态保留，设置页显示 v1.3.1，手动检查“已是最新版本”。
 - 联调修复：Gitee Release 列表按创建时间升序返回，后端已改为按 `created_at` 取最新；相关测试 17 passed / 13 subtests。
 - 2026-12-12 补验：模拟器 API 35 + 本地 HTTPS mock 验证 SHA-256 篡改拒绝、签名不一致拒绝、Gitee 资产 404 下载失败、更新服务不可达检查失败与强制更新弹窗；手机最终卸载后重装官方 v1.3.1。已发布 v1.3.1 的 `Somnia 点餐` / `Somnia 收款通知监听` 中文标签因旧 `build_apk.ps1` 按 ANSI 读取 UTF-8 Manifest 显示为乱码（仅显示文案，不影响功能）；脚本已补 `-Encoding UTF8`，下次发版生效。
-- 注意：本次工作区改动尚未推送到 Gitee `main`，Release 页面自动生成的源码 zip/tar 与 APK 源码不一致；请勿用源码归档复核 APK，应以本地工作区源码 + 已发布 APK/`update.json` 为准，推送源码后发更高版本重新归档。
+- 注意（v1.3.0/v1.3.1 发布时）：当时工作区改动尚未推送到 Gitee `main`，Release 页面自动生成的源码 zip/tar 与 APK 源码不一致；请勿用源码归档复核 APK，应以本地工作区源码 + 已发布 APK/`update.json` 为准。v1.3.2 起发布前先将源码提交并推送到 `main`，再按该提交建 tag 与 Release。
+
+**v1.3.2 实际发布与部署（2026-12-19）**
+
+- 发布与资产：Gitee 正式 Release `v1.3.2`（`prerelease=false`），tag 指向推送后的 `main` 提交；资产含 `SomniaStation-1.3.2.apk`（74537 字节，SHA-256 `0086b5a179a6230c63acd79e97a456bd8f96dba1b53e807ae13140935228152d`）、`update.json`、`SomniaStation-1.3.2.apk.sha256`。
+- 版本与权限核对：`versionCode=9`、`versionName=1.3.2`、`minVersionCode=6`、`channel=stable`，`default_server_base` / `update_service_base` 均为 `https://123.207.16.185`；`aapt2` 确认 `application-label` 为「Somnia 点餐」（v1.3.1 的乱码标签已修复）且权限含 `android.permission.VIBRATE`；签名证书仍为 `190da491…395a7`（同签名可覆盖 v1.3.0/v1.3.1）。更新说明：修复出餐后桌台结算、结账呼叫收款码显示和空桌状态异常，补齐商家提醒振动权限。扫码收款须已配置并核验收款渠道。
+- 云端部署：`deploy.sh` 先做当次在线备份（数据库 `PRAGMA integrity_check=ok`，订单 42 / 桌台 12 与线上一致；上传图片、`tls`、单元文件与上一版后端代码另存到 `/var/backups/somnia/`，目录 700、文件 600，仅 root 可读），再部署后端、商家 H5（含 Android 专用布局 `android.css` / `android.js`，`app.js` v68、`sw.js` 缓存 `somnia-v69`）、最新顾客端 Flutter 构建，并同步 `/download/SomniaStation.apk` 为 v1.3.2。部署后健康检查与证书链校验通过；`GET /api/v1/app/update?channel=stable` 返回 v1.3.2 / versionCode 9（beta 返回 4040）；匿名下载 `/download/SomniaStation.apk` 的字节数、SHA-256、versionCode 与签名证书与 Release 一致；外网只读巡检 `server_inspect.py` 除 Y-24 本机时钟偏差项（本机比服务器慢约 1.5 秒；服务器 chrony 偏差 0.00002 秒、NTP 已同步）外无 FAIL。
+- 部署脚本（计划 019 待办 1～4）：`deploy.sh` 发布前自动备份（失败即中止发布）、另存上一版代码包并归档服务器上一版后端代码；`deploy_server.sh` 的 `systemctl enable somnia` 失败即中止，健康检查不再用 `-sk` 跳过证书校验（经回环 `--resolve` 校验系统 CA 证书链与 IP SAN）。本次发布已验证。
+- 待人工：真机（上一版设备）完成 App 内检查、下载、覆盖安装到 v1.3.2，并按 §9.3 第 5～12 条复验声音 + 震动、Android 专用布局、相册、下载二维码、返回键、键盘遮挡和两日提示等；测试手机目前仍为 v1.3.1，需用户操作真机确认。

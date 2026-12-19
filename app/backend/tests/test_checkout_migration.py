@@ -30,6 +30,17 @@ def test_upgrade_does_not_reclassify_or_clear_historical_orders(tmp_path):
             db._conn.close()
             db._conn = None
             assert db.connect().execute("SELECT payment_origin FROM orders WHERE id='paid'").fetchone()['payment_origin'] == 'legacy'
+            # 模拟旧版本错误释放的 Vmq 已出餐未付单，以及仅剩已取消订单的桌台。
+            db.execute("UPDATE orders SET payment_origin='vmq',status='completed',paid_at=NULL,customer_cleared_at='old' WHERE id='unpaid'")
+            db.execute("UPDATE orders SET customer_cleared_at='old' WHERE id='paid'")
+            db.execute("UPDATE dining_tables SET status='free' WHERE id='t'")
+            db._conn.close()
+            db._conn = None
+            assert db.query_one("SELECT status FROM dining_tables WHERE id='t'")['status'] == 'dining'
+            db.execute("UPDATE orders SET status='cancelled' WHERE id='unpaid'")
+            db._conn.close()
+            db._conn = None
+            assert db.query_one("SELECT status FROM dining_tables WHERE id='t'")['status'] == 'free'
             db._conn.close()
             db._conn = None
     finally:

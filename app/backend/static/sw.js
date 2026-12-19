@@ -3,10 +3,10 @@
  * 范围：仅商家工作台（ADR-0004 D5/D6）——顾客端 Flutter 构建不启用 SW，
  * /t/* 及其资产请求一律直连网络，避免缓存陈旧顾客页。
  */
-const CACHE = 'somnia-v64';
+const CACHE = 'somnia-v69';
 const SHELL = [
   '/m/',
-  '/static/merchant/app.js?v=63',
+  '/static/merchant/app.js?v=68',
   '/static/merchant/style.css?v=37',
   '/static/pwa.js?v=31',
   '/static/icons/icon-192.png',

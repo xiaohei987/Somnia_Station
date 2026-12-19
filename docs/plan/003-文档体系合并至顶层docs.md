@@ -78,8 +78,5 @@ docs/
 - PRD 内容本身不改，只改链接/路径引用。
 
 ## 验证
-1. 链接检查脚本：爬取 `docs/**/*.md` + 根/web/app/backend 各 README + AGENTS.md，解析全部相对 href 与图片，断言目标文件存在（排除 http、`/api/docs` Swagger、纯锚点）→ 目标 0 断链。
-2. `git grep -n "web/docs\|app/docs\|app/backend/docs"` 残留清单逐条复核，仅允许出现在 changes 历史行中。
-3. `python -m py_compile` 校验 ui_test.py、build.py、proxy.py；Dart 仅注释变更，不跑 analyze（说明原因）。
-4. `git status`/`git diff --stat` 复核：纯重命名 + 预期编辑；`web/docs`、`app/docs`、`app/backend/docs` 目录清空删除。
-5. 浏览器类测试（ui_test 等）需起服务，本次不执行，交付时说明。
+
+计划原来的测试与验证内容已随测试文档 005 的删除不再保留（2026-12-19 曾登记到 005 §3.3 并从计划里删除）。自动化测试清单与回归指引见[测试文档 004](../test/004-后端与顾客端自动化测试清单.md)。

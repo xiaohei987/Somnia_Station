@@ -22,6 +22,7 @@ import '../../features/session/tables.dart';
 import '../widgets/app_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/order_status_visual.dart';
+import 'home_tab.dart';
 import 'menu_page.dart';
 import 'scan_guide_page.dart';
 
@@ -30,10 +31,13 @@ import 'scan_guide_page.dart';
 /// - 扫桌台二维码 → `/t/{tableCode}`：带桌台会话进入，主页 Tab 即该桌点单（F-W001 深链不变）；
 /// - 扫门店码 / 直接访问 → `/`：无桌台进入主页（引导扫桌台码开始点单）。
 class AppShell extends ConsumerStatefulWidget {
-  const AppShell({super.key, this.tableCode});
+  const AppShell({super.key, this.tableCode, this.initialTab = 0});
 
   /// 为 null 表示尚未绑定桌台（主页引导态）。
   final String? tableCode;
+
+  /// 深链携带 `?tab=` 时落到指定 Tab（BUG-03：子页返回主页 Tab 不再停留在上次页签）。
+  final int initialTab;
 
   @override
   ConsumerState<AppShell> createState() => _AppShellState();
@@ -49,6 +53,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _index = widget.initialTab;
     _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_foreground) _refreshStoreData();
     });
@@ -73,8 +78,9 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   @override
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.tableCode != widget.tableCode) {
-      _index = 0;
+    if (oldWidget.tableCode != widget.tableCode ||
+        oldWidget.initialTab != widget.initialTab) {
+      _index = widget.initialTab;
       _invalidateTable(widget.tableCode);
     }
   }
@@ -114,6 +120,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
 
   @override
   Widget build(BuildContext context) {
+    // 子页「再点一些 / 主页」请求回主页页签（home_tab.dart）。
+    ref.listen(homeTabRequestProvider, (_, __) => _select(0));
     final code = widget.tableCode;
     // 进入桌台先选择用餐方式（堂食 / 打包自取，2026-11-02 需求）；
     // 已选择过（持久化）则直接进入，可在餐桌号页切换。
@@ -625,7 +633,7 @@ class _TableTile extends StatelessWidget {
   }
 }
 
-/// 呼叫服务（F-W013）：表格页内为通栏按钮形态，倒计时冷却同悬浮按钮。
+/// 呼叫服务（F-W013）：表格页内为通栏按钮形态，与悬浮按钮共用冷却和倒计时。
 class _CallServiceAction extends ConsumerStatefulWidget {
   const _CallServiceAction({required this.tableCode});
 
@@ -637,7 +645,15 @@ class _CallServiceAction extends ConsumerStatefulWidget {
 
 class _CallServiceActionState extends ConsumerState<_CallServiceAction> {
   Timer? _ticker;
-  int _remaining = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // 悬浮按钮发起的呼叫也在冷却中：进入本页时接着倒计时。
+    if (ref.read(serviceCallProvider(widget.tableCode)).cooling) {
+      _startCountdown();
+    }
+  }
 
   @override
   void dispose() {
@@ -647,33 +663,32 @@ class _CallServiceActionState extends ConsumerState<_CallServiceAction> {
 
   Future<void> _call() async {
     try {
-      final seconds =
-          await ref.read(serviceCallProvider(widget.tableCode).notifier).call();
+      await ref.read(serviceCallProvider(widget.tableCode).notifier).call();
       if (!mounted) return;
       showToast(context, '已通知服务员', type: ToastType.success);
-      _startCountdown(seconds);
+      _startCountdown();
     } catch (e) {
       if (mounted) showToast(context, describeError(e), type: ToastType.error);
     }
   }
 
-  void _startCountdown(int seconds) {
+  /// 冷却是否结束由共享状态的 `cooldownUntil` 决定，这里只负责每秒触发重绘。
+  void _startCountdown() {
     _ticker?.cancel();
-    setState(() => _remaining = seconds);
     _ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
       }
-      setState(() => _remaining = (_remaining - 1).clamp(0, seconds));
-      if (_remaining <= 0) timer.cancel();
+      setState(() {});
+      if (!ref.read(serviceCallProvider(widget.tableCode)).cooling) timer.cancel();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final cooling =
-        ref.watch(serviceCallProvider(widget.tableCode)).cooling || _remaining > 0;
+    final state = ref.watch(serviceCallProvider(widget.tableCode));
+    final cooling = state.cooling;
     return FilledButton.tonalIcon(
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -683,7 +698,8 @@ class _CallServiceActionState extends ConsumerState<_CallServiceAction> {
       onPressed: cooling ? null : _call,
       icon: Icon(cooling ? Icons.schedule : Icons.notifications_active,
           size: 18),
-      label: Text(cooling ? '呼叫冷却中（$_remaining s）' : '呼叫服务员'),
+      label: Text(
+          cooling ? '呼叫冷却中（${state.remainingSeconds} s）' : '呼叫服务员'),
     );
   }
 }

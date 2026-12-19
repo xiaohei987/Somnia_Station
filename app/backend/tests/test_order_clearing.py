@@ -129,10 +129,24 @@ class ReleaseClearingTests(unittest.TestCase):
         listing = self.client.get('/api/v1/orders', headers=customer).json()['data']
         self.assertEqual([row['orderId'] for row in listing['list']], [fresh['orderId']])
 
+    def test_last_cancel_or_rejection_frees_table(self):
+        customer = self._session()
+        first, second = self._order(customer), self._order(customer)
+        table = db.query_one("SELECT id FROM dining_tables WHERE table_code='t-a1b2c3'")
+        assert self.client.post('/api/v1/orders/' + first['orderId'] + '/cancel', headers=customer).status_code == 200
+        assert self._table(table['id'])['status'] == 'dining'
+        assert self.client.post('/api/v1/merchant/orders/' + second['orderId'] + '/reject',
+                                headers=self.merchant, json={'reason': '售罄'}).status_code == 200
+        current = self._table(table['id'])
+        assert current['status'] == 'free' and current['currentDiners'] is None
+
     def test_release_without_orders_is_noop_and_repeatable(self):
         customer = self._session()
         table = db.query_one("SELECT * FROM dining_tables WHERE table_code='t-a1b2c3'")
+        db.execute("UPDATE dining_tables SET status='dining',current_diners=3 WHERE id=?", (table['id'],))
         result = self.client.post('/api/v1/merchant/tables/%s/release' % table['id'], headers=self.merchant)
+        self.assertEqual(result.json()['data']['status'], 'free')
+        self.assertIsNone(result.json()['data']['currentDiners'])
         self.assertEqual(result.json()['data']['releaseCleanup'], {'cancelled': 0, 'cleared': 0})
         result = self.client.post('/api/v1/merchant/tables/%s/release' % table['id'], headers=self.merchant)
         self.assertEqual(result.json()['data']['releaseCleanup'], {'cancelled': 0, 'cleared': 0})

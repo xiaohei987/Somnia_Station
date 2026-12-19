@@ -13,6 +13,15 @@ class ServiceCallState {
 
   bool get cooling =>
       cooldownUntil != null && DateTime.now().isBefore(cooldownUntil!);
+
+  /// 冷却剩余秒数（向上取整），不在冷却中为 0。
+  /// 菜单页悬浮按钮和「餐桌号」页按钮共用这份冷却，倒计时按它显示才一致。
+  int get remainingSeconds {
+    final until = cooldownUntil;
+    if (until == null) return 0;
+    final ms = until.difference(DateTime.now()).inMilliseconds;
+    return (ms / 1000).ceil().clamp(0, 86400).toInt();
+  }
 }
 
 /// 呼叫服务控制器：调用后按服务端下发的 `cooldownSeconds` 进入冷却

@@ -28,7 +28,7 @@ def main():
         env = os.environ.copy()
         env['SOMNIA_DATA_DIR'] = directory
         backend = subprocess.Popen([sys.executable, 'run.py', '--host', '127.0.0.1', '--port', str(backend_port)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        old = {'enabled': True}
+        old = {'enabled': True, 'versions': versions}
         proxy = cache_test.start_proxy(backend_port, proxy_port, old)
         try:
             for _ in range(100):
@@ -55,31 +55,18 @@ def main():
                 helper.evaluate(ws, "document.querySelector('#username').value='" + username + "'; document.querySelector('#password').value='" + password + "'; document.querySelector('#doLogin').click()")
                 helper.wait_for(ws, "!!document.querySelector('#logoutBtn')")
                 assert helper.evaluate(ws, "!!document.querySelector('[data-view=test]')") == (username == 'test')
-                helper.wait_for(ws, "!!navigator.serviceWorker.controller")
-                helper.evaluate(ws, "caches.keys().then(k => window.__cacheOld = k.includes('" + versions['old_cache'] + "'))")
-                helper.wait_for(ws, 'window.__cacheOld === true')
+                # Android 直接重载服务器提供的版本化 H5，Service Worker 升级由 PWA 测试覆盖。
+                assert helper.evaluate(ws, "navigator.userAgent.includes('SomniaStationApp/') && !navigator.serviceWorker?.controller")
                 assert helper.evaluate(ws, "document.querySelector('script[src*=\"merchant/app.js\"]').src.includes('" + versions['old_asset'] + "')")
                 session = helper.evaluate(ws, "localStorage.getItem('somnia:merchant:session')")
                 old['enabled'] = False
-                old['fail'] = True
-                helper.evaluate(ws, 'navigator.serviceWorker.getRegistration().then(r => r.update()).catch(() => {})')
-                helper.wait_for(ws, "!!document.querySelector('#pwaUpdateStatus')")
-                assert helper.evaluate(ws, "!!document.querySelector('#logoutBtn')")
-                old['fail'] = False
-                helper.evaluate(ws, 'navigator.serviceWorker.getRegistration().then(r => r.update())')
-                for _ in range(100):
-                    helper.evaluate(ws, "caches.keys().then(k => window.__cacheNew = k.includes('" + versions['cache'] + "') && !k.includes('" + versions['old_cache'] + "'))")
-                    if helper.evaluate(ws, 'window.__cacheNew === true'):
-                        break
-                    time.sleep(.2)
-                else:
-                    raise AssertionError('updated service worker did not activate')
                 helper.evaluate(ws, 'location.reload()')
+                helper.wait_for(ws, "document.querySelector('script[src*=' + JSON.stringify('merchant/app.js') + ']')?.src.includes('" + versions['asset'] + "')")
                 helper.wait_for(ws, "!!document.querySelector('#logoutBtn')")
                 assert helper.evaluate(ws, "!!document.querySelector('[data-view=test]')") == (username == 'test')
                 assert helper.evaluate(ws, "document.querySelector('script[src*=\"merchant/app.js\"]').src.includes('" + versions['asset'] + "')")
                 assert helper.evaluate(ws, "localStorage.getItem('somnia:merchant:session')") == session
-            print('PASS: Android WebView service-worker upgrade preserves ' + username + ' session')
+            print('PASS: Android WebView asset upgrade preserves ' + username + ' session')
         finally:
             subprocess.run([ADB, '-s', SERIAL, 'reverse', '--remove', f'tcp:{proxy_port}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             proxy.shutdown()

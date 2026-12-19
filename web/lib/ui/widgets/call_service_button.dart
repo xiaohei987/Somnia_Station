@@ -74,8 +74,7 @@ class _CallServiceButtonState extends ConsumerState<CallServiceButton> {
   Widget build(BuildContext context) {
     final state = ref.watch(serviceCallProvider(widget.tableCode));
     final cooling = state.cooling;
-    final remainingMs = state.cooldownUntil?.difference(DateTime.now()).inMilliseconds ?? 0;
-    final remaining = (remainingMs / 1000).ceil().clamp(0, 86400);
+    final remaining = state.remainingSeconds;
     return FloatingActionButton.extended(
       heroTag: 'call_service_${widget.tableCode}',
       tooltip: '呼叫服务',

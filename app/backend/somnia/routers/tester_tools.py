@@ -197,6 +197,7 @@ def orders(conn, now, params=None):
                              (order_id, item['dish']['id'], item['dish']['name'], item['price_cents'], item['quantity'], item['quantity'] * item['price_cents']))
             conn.execute("INSERT INTO events (store_id,type,order_id,payload_json,created_at) VALUES (?,'order.created',?,'{}',?)", (TEST_STORE_ID, order_id, now))
             created += 1
+    db.sync_table_occupancy(conn, TEST_STORE_ID, table['id'])
     summary = '、'.join('%s %d' % (STATUS_LABELS[status], plan['status_counts'][status])
                         for status in ORDER_STATUSES if plan['status_counts'].get(status))
     detailed = bool(params and (params.tableId or params.items or params.statuses or params.note))

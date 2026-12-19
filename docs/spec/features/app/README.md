@@ -20,7 +20,7 @@
 | F-M012 | 商家 App 内置收款通知监听 | 用户需求、ADR-0004 | 已接入，真实到账待验收 | [收款通知监听](f-m012-embedded-payment-listener.md) |
 | F-M013 | 桌台码与菜单页接入顾客端 Web 页面 | US-M004/005、FR-M08/11/12、[ADR app-0005](../../../adr/app-0005-qr-menu-customer-web.md) | 已实现；非真机验收完成；真机复核沿用联调清单待办 | [跨端接入契约](f-m013-qr-menu-web-integration.md) |
 | F-M014 | 桌台页结算入口与自动到账监听 | 用户需求、后端 ADR-0002、[ADR app-0006](../../../adr/app-0006-table-settlement-entry.md) | 非真机实施完成（2026-11-10）；真实到账验收沿用 F-M010/F-M012 暂缓口径 | [桌台页结算入口](f-m014-table-settlement-entry.md) |
-| F-M015 | 商家 App 更新（检查、下载、校验与覆盖安装） | 用户需求、[计划 016](../../../plan/016-商家App更新系统.md)、[ADR app-0008](../../../adr/app-0008-in-app-update.md) | 已实施并完成真实 Gitee Release、真机覆盖升级、强制更新弹窗（2026-12-11）及模拟器 + 本地 mock 的 SHA-256 篡改/签名不一致/下载失败/检查失败补验（2026-12-12）；签名密钥轮换，旧版需卸载重装；取消安装/beta 设备侧/设备矩阵经用户确认不再补测 | [App 更新](f-m015-app-update.md) |
+| F-M015 | 商家 App 更新（检查、下载、校验与覆盖安装） | 用户需求、[计划 016](../../../plan/016-商家App更新系统.md)、[ADR app-0008](../../../adr/app-0008-in-app-update.md) | 已实施并完成真实 Gitee Release、真机覆盖升级、强制更新弹窗（2026-12-11）及模拟器 + 本地 mock 的 SHA-256 篡改/签名不一致/下载失败/检查失败补验（2026-12-12）；签名密钥轮换，旧版需卸载重装；取消安装/beta 设备侧经用户确认不再补测；不做多机型适配测试 | [App 更新](f-m015-app-update.md) |
 
 修改规格时同步[登记变更](../../changes/app/README.md)；接口事实统一维护在[后端正式文档](../../api/README.md)。
 

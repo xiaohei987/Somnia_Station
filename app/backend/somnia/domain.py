@@ -275,8 +275,8 @@ def transition_order(order_id: str, action: str, operator: str, reason: str = ""
             "INSERT INTO events (store_id, type, order_id, payload_json, created_at) VALUES (?,?,?,?,?)",
             (order["store_id"], "order.status", order_id, json.dumps(payload, ensure_ascii=False), now),
         )
-        # 桌台释放不在此处自动发生：按 PRD §4 流程，需「结账离店」后由商家点「释放桌台」
-        # （顾客可能加菜，出餐完成 ≠ 离店）。
+        if order['dining_type'] == 'dine_in':
+            db.sync_table_occupancy(conn, order['store_id'], order['table_id'])
 
     row = db.query_one("SELECT * FROM orders WHERE id=?", (order_id,))
     return order_dto(row, with_logs=True)
@@ -306,7 +306,7 @@ def release_table_orders(store_id: str, table_id: str, operator: str) -> Dict[st
 
     1. 未完结订单清除为 0：本桌未收款的进行中堂食订单（pending_pay / pending_accept /
        cooking，与 F-M005「未完结 = 该桌未收款堂食单」口径一致）批量置为已取消；
-       正被活跃结算快照锁定的订单跳过，交由结算流程处理，避免破坏待收款结算单。
+       结算锁定中或已出餐未收款的桌台禁止释放。
     2. 顾客端订单页清空不留记录：本桌全部订单（含历史与打包单）打上
        customer_cleared_at 标记，顾客 GET /orders 过滤后返回空列表；
        商家端订单记录、收款与统计口径不变。
@@ -317,6 +317,13 @@ def release_table_orders(store_id: str, table_id: str, operator: str) -> Dict[st
     with db.write() as conn:
         table = conn.execute("SELECT * FROM dining_tables WHERE id=? AND store_id=?", (table_id, store_id)).fetchone()
         table_name = table["name"] if table else ""
+        if conn.execute(
+            "SELECT 1 FROM orders o WHERE o.store_id=? AND o.table_id=? AND o.dining_type='dine_in'"
+            " AND o.paid_at IS NULL AND ((o.status='completed' AND o.payment_origin='vmq') OR EXISTS"
+            " (SELECT 1 FROM checkout_orders co WHERE co.order_id=o.id AND co.locked=1)) LIMIT 1",
+            (store_id, table_id),
+        ).fetchone():
+            raise ApiError(E_STATUS_CONFLICT, "该桌有已出餐未收款或结算中的订单，请先完成结算")
         rows = conn.execute(
             "SELECT o.id, o.no, o.status FROM orders o WHERE o.table_id=? AND o.store_id=?"
             " AND o.dining_type='dine_in' AND o.paid_at IS NULL"
@@ -339,10 +346,12 @@ def release_table_orders(store_id: str, table_id: str, operator: str) -> Dict[st
             )
             cancelled += 1
         cur = conn.execute(
-            "UPDATE orders SET customer_cleared_at=? WHERE table_id=? AND customer_cleared_at IS NULL",
-            (now, table_id),
+            "UPDATE orders SET customer_cleared_at=? WHERE table_id=? AND store_id=? AND customer_cleared_at IS NULL",
+            (now, table_id, store_id),
         )
-        cleared = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+        cleared = cur.rowcount
+        conn.execute("UPDATE dining_tables SET status='free', current_diners=NULL, updated_at=?"
+                     " WHERE id=? AND store_id=?", (now, table_id, store_id))
     return {"cancelled": cancelled, "cleared": cleared}
 
 

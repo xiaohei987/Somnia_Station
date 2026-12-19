@@ -82,17 +82,16 @@ class _MenuPageState extends ConsumerState<MenuPage> {
           ),
         );
       },
-      data: (session) => _MenuBody(tableCode: widget.tableCode, session: session, sessionSyncing: sessionAsync.isLoading),
+      data: (session) => _MenuBody(tableCode: widget.tableCode, session: session),
     );
   }
 }
 
 class _MenuBody extends ConsumerStatefulWidget {
-  const _MenuBody({required this.tableCode, required this.session, required this.sessionSyncing});
+  const _MenuBody({required this.tableCode, required this.session});
 
   final String tableCode;
   final TableSession session;
-  final bool sessionSyncing;
 
   @override
   ConsumerState<_MenuBody> createState() => _MenuBodyState();
@@ -204,6 +203,7 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
     final menuAsync = ref.watch(menuProvider(widget.tableCode));
     final config = ref.watch(appConfigProvider);
     final searchQuery = ref.watch(menuSearchProvider).trim();
+    final bottomPadding = config.enableCallService ? _fabClearance : 0.0;
 
     return Scaffold(
       appBar: AppBar(
@@ -220,12 +220,8 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
           : null,
       body: Column(
         children: [
-          if (widget.sessionSyncing || menuAsync.isLoading)
-            const ListTile(
-              dense: true,
-              leading: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-              title: Text('正在同步门店和菜单', style: TextStyle(fontSize: 12)),
-            ),
+          // 2026-12-17：不再向顾客展示「正在同步门店和菜单」提示条——
+          // 加载中由主体骨架表达，失败走既有「加载失败 + 重试」（F-W012），避免同步停滞时顾客长时间看到同步文案。
           if (!widget.session.storeOpen)
             Material(
               color: Theme.of(context).colorScheme.errorContainer,
@@ -301,7 +297,8 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
                     );
                   }
                   return ListView.builder(
-                    padding: const EdgeInsets.all(AppSpacing.md),
+                    padding: EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md,
+                        AppSpacing.md, AppSpacing.md + bottomPadding),
                     itemCount: results.length,
                     itemBuilder: (_, i) => DishCard(
                       tableCode: widget.tableCode,
@@ -318,6 +315,8 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
                   tableCode: widget.tableCode,
                   scrollController: _scrollController,
                   activeCategory: _activeCategory,
+                  // 呼叫服务悬浮球浮在列表右下角，底部留出高度，末尾卡片的「+」才点得到。
+                  bottomPadding: bottomPadding,
                   onCategoryTap: _tapCategory,
                   onAdd: _addDish,
                   onOpenDetail: (dishId) =>
@@ -342,6 +341,9 @@ class _MenuBodyState extends ConsumerState<_MenuBody> {
       );
 }
 
+/// 菜单页列表底部为「呼叫服务」悬浮球预留的高度（悬浮球 56 + 下边距 16 + 间距 24）。
+const double _fabClearance = 96;
+
 /// 左侧分类导航 + 右侧菜品列表（375–430pt 单屏，无横向滚动，F-W002）。
 class _CategoryListView extends StatelessWidget {
   const _CategoryListView({
@@ -349,6 +351,7 @@ class _CategoryListView extends StatelessWidget {
     required this.tableCode,
     required this.scrollController,
     required this.activeCategory,
+    required this.bottomPadding,
     required this.onCategoryTap,
     required this.onAdd,
     required this.onOpenDetail,
@@ -358,6 +361,9 @@ class _CategoryListView extends StatelessWidget {
   final String tableCode;
   final ScrollController scrollController;
   final String activeCategory;
+
+  /// 菜品列表的底部留白：开启呼叫服务时让出悬浮球的高度，否则为 0。
+  final double bottomPadding;
   final void Function(String categoryId) onCategoryTap;
   final void Function(Dish dish) onAdd;
   final void Function(String dishId) onOpenDetail;
@@ -411,6 +417,7 @@ class _CategoryListView extends StatelessWidget {
         Expanded(
           child: ListView.builder(
             controller: scrollController,
+            padding: EdgeInsets.only(bottom: bottomPadding),
             itemCount: _flatCount,
             itemBuilder: (context, index) => _itemAt(index),
           ),

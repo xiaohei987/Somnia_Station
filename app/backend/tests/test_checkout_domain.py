@@ -57,6 +57,7 @@ def test_frozen_snapshot_idempotency_and_manager_confirmation(environment):
     assert checkout.confirm_manual('s01', reservation['id'], manager['id'], '重试')['paid_at'] == result['paid_at']
     assert db.query_one('SELECT paid_at FROM orders WHERE id=?', (first['orderId'],))['paid_at']
     assert db.query_one('SELECT paid_at FROM orders WHERE id=?', (third['orderId'],))['paid_at'] is None
+    assert db.query_one('SELECT customer_cleared_at FROM orders WHERE id=?', (third['orderId'],))['customer_cleared_at'] is None
     assert db.query_one('SELECT status FROM service_calls WHERE id=?', (call['id'],))['status'] == 'resolved'
     assert db.query_one('SELECT status FROM dining_tables WHERE id=?', (reservation['table_id'],))['status'] == 'dining'
     assert db.query_one("SELECT COUNT(*) AS n FROM checkout_audit WHERE event='confirmed_manual'")['n'] == 1

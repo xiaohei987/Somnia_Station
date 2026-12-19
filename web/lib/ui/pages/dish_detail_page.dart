@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../core/money.dart';
 import '../../core/theme/tokens.dart';
@@ -14,6 +13,7 @@ import '../../features/session/session_models.dart';
 import '../widgets/dish_image.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/spec_select_sheet.dart';
+import 'home_tab.dart';
 
 /// 菜品详情（F-W005）：大图 / 名称 / 价格 / 描述 / 月销；可直接加购，
 /// 多规格先选规格（F-W014）；售罄不可加购。
@@ -92,7 +92,7 @@ class _DetailScaffold extends StatelessWidget {
           IconButton(
             tooltip: '主页',
             icon: const Icon(Icons.home_outlined),
-            onPressed: () => context.go('/t/$tableCode'),
+            onPressed: () => goHome(context, tableCode),
           ),
         ],
       ),

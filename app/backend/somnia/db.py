@@ -326,6 +326,20 @@ def _close_pre_table_checkout_duplicates(conn: sqlite3.Connection) -> None:
                      (row['store_id'], row['id'], 'table_scope_migration_closed', now))
 
 
+def sync_table_occupancy(conn, store_id, table_id):
+    """在订单写事务内同步桌态。历史误释放的未付结算单也必须能重新进入结算。"""
+    active = conn.execute(
+        "SELECT diners FROM orders WHERE store_id=? AND table_id=? AND dining_type='dine_in'"
+        " AND status!='cancelled' AND ((payment_origin='vmq' AND paid_at IS NULL)"
+        " OR (customer_cleared_at IS NULL AND (paid_at IS NULL OR status!='completed')))"
+        " ORDER BY created_at DESC, rowid DESC LIMIT 1", (store_id, table_id)
+    ).fetchone()
+    status, diners = ('dining', active['diners']) if active else ('free', None)
+    conn.execute("UPDATE dining_tables SET status=?,current_diners=? WHERE store_id=? AND id=?"
+                 " AND enabled=1 AND (status!=? OR current_diners IS NOT ?)",
+                 (status, diners, store_id, table_id, status, diners))
+
+
 def connect() -> sqlite3.Connection:
     global _conn
     if _conn is None:
@@ -413,6 +427,8 @@ def connect() -> sqlite3.Connection:
             _conn.execute("ALTER TABLE order_items ADD COLUMN sku_id TEXT")
         if "specs_json" not in item_columns:
             _conn.execute("ALTER TABLE order_items ADD COLUMN specs_json TEXT NOT NULL DEFAULT '[]'")
+        for table in _conn.execute("SELECT store_id,id FROM dining_tables").fetchall():
+            sync_table_occupancy(_conn, table['store_id'], table['id'])
         _conn.commit()
     return _conn
 

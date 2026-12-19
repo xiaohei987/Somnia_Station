@@ -116,8 +116,8 @@ def reserve(store_id, call_id, account_id, channel, actor, expected_settings=Non
 def reserve_direct(store_id, table_id, session_id, account_id, channel, actor, expected_settings=None):
     """Merchant-initiated table checkout without a bill call (F-M014).
 
-    The checkout keeps no call binding: call_id stays an empty sentinel so the
-    call auto-resolution inside _confirm matches nothing. ``session_id`` is the
+    A direct checkout has no call binding. Once the table balance is cleared,
+    _confirm resolves outstanding bill calls for the table. ``session_id`` is the
     triggering table session, recorded for audit only — order selection and the
     live-checkout lock are table-scoped (backend-0003). A table whose live
     checkout was verified closed may start a replacement on either path: that
@@ -402,12 +402,17 @@ def _confirm(conn, store_id, checkout_id, source, actor, reason, now):
     conn.execute("UPDATE table_checkouts SET state='paid',paid_at=?,confirmation_source=?,confirmed_by=?,confirmation_reason=?,amount_reserved=? WHERE id=?", (now, source, actor, reason, 1 if source == 'manual' else 0, checkout_id))
     conn.executemany('UPDATE orders SET paid_at=?,updated_at=? WHERE id=?', [(now, now, order['id']) for order in orders])
     conn.execute('UPDATE checkout_orders SET locked=0 WHERE checkout_id=?', (checkout_id,))
-    # 2026-11-12：结算确认到账（顾客支付=automatic / 店员手动确认=manual）即本桌本轮
-    # 点单完结，顾客端当前所有订单全部清除（GET /orders 过滤后为空，不留记录）；
-    # 商家端订单记录与统计口径不变。
-    conn.execute("UPDATE orders SET customer_cleared_at=COALESCE(customer_cleared_at,?) WHERE table_id=? AND customer_cleared_at IS NULL", (now, row['table_id']))
-    # 桌台直发结算单 call_id 为空哨兵，不匹配任何呼叫，该更新自然跳过。
-    conn.execute("UPDATE service_calls SET status='resolved',resolved_at=? WHERE id=? AND store_id=?", (now, row['call_id'], store_id))
+    # 只清除本次结算的订单，保留建单后加菜及独立的打包订单。
+    conn.execute("UPDATE orders SET customer_cleared_at=? WHERE customer_cleared_at IS NULL"
+                 " AND id IN (SELECT order_id FROM checkout_orders WHERE checkout_id=?)", (now, checkout_id))
+    db.sync_table_occupancy(conn, store_id, row['table_id'])
+    # 桌台直发和呼叫共享账单。仍有加菜时，只处理本次关联呼叫。
+    if _reservable_orders(conn, store_id, row['table_id']):
+        conn.execute("UPDATE service_calls SET status='resolved',resolved_at=? WHERE id=? AND store_id=?",
+                     (now, row['call_id'], store_id))
+    else:
+        conn.execute("UPDATE service_calls SET status='resolved',resolved_at=? WHERE store_id=? AND table_id=?"
+                     " AND kind='bill' AND status='pending'", (now, store_id, row['table_id']))
     _emit_paid_event(conn, store_id, row, source, now)
     _audit(conn, checkout_id, 'confirmed_' + source, actor, reason, now)
     return dict(conn.execute('SELECT * FROM table_checkouts WHERE id=?', (checkout_id,)).fetchone())

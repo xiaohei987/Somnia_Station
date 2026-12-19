@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/money.dart';
@@ -13,6 +12,7 @@ import '../../features/session/session_models.dart';
 import '../widgets/app_card.dart';
 import '../widgets/call_service_button.dart';
 import '../widgets/order_status_visual.dart';
+import 'home_tab.dart';
 
 /// 订单状态页（F-W009 轮询刷新 + F-W011 支付指引 + F-W015 取餐号）。
 class OrderStatusPage extends ConsumerStatefulWidget {
@@ -66,7 +66,7 @@ class _OrderStatusPageState extends ConsumerState<OrderStatusPage> {
               IconButton(
                 tooltip: '主页',
                 icon: const Icon(Icons.home_outlined),
-                onPressed: () => context.go('/t/${widget.tableCode}'),
+                onPressed: () => goHome(context, widget.tableCode),
               ),
             ],
           ),
@@ -146,7 +146,7 @@ class _StatusContent extends StatelessWidget {
         const SizedBox(height: AppSpacing.xl),
         FilledButton.tonal(
           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-          onPressed: () => context.go('/t/$tableCode'),
+          onPressed: () => goHome(context, tableCode),
           child: const Text('再点一些'),
         ),
       ],

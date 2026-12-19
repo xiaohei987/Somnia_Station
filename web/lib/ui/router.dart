@@ -24,8 +24,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/t/:tableCode',
-        builder: (_, state) =>
-            AppShell(tableCode: state.pathParameters['tableCode']),
+        builder: (_, state) => AppShell(
+          tableCode: state.pathParameters['tableCode'],
+          // `?tab=` 指定落点页签（BUG-03：子页「再点一些」回主页 Tab）。
+          initialTab: int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0,
+        ),
         routes: [
           GoRoute(
             path: 'dish/:dishId',

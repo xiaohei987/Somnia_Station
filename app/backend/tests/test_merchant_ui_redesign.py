@@ -234,7 +234,9 @@ def main():
                 # 设置页保留字段和保存语义，窄屏不横向溢出。
                 page.locator('[data-view="settings"]').click()
                 page.locator('#storeName').wait_for()
-                assert page.locator('.settings-card').count() == 5
+                # 应用版本卡片（#appUpdateCard）没有原生桥时隐藏：共 6 张，可见 5 张
+                assert page.locator('.settings-card').count() == 6
+                assert page.locator('.settings-card:visible').count() == 5
                 assert page.locator('#muteAlerts').get_attribute('aria-pressed') == 'false'
                 for width in (320, 375, 768):
                     page.set_viewport_size({'width': width, 'height': 720})

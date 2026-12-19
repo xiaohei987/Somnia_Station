@@ -21,8 +21,6 @@
 
 **重建数据库**：seed 仅在全新库生效 → 停服后删除 `app/backend/data/somnia.db*`，`python run.py` 自动重建（本地旧演示数据会被重置，交付时说明）。
 
-**受影响测试修复**：`tests/test_checkout_domain.py`、`test_checkout_api.py`、`test_simple_payment_codes.py`、`test_store_manual.py` 引用旧菜品/店名 → 改用新数据（香菜牛肉 d3001 等）或动态取首菜；`ui_test.py` 顾客段用"第一个加购按钮"不断言菜名，无需改名；其余全量 pytest 回归。
-
 ## 二、扫码入口切换（代码）
 
 ### Flutter（web/）
@@ -36,8 +34,8 @@
 - 删除 `static/customer/`（app.js/index.html/style.css）；清理 `static/sw.js`/`pwa.js` 中 `/t/*` 顾客缓存逻辑（保留商家 /m/ PWA），防 SW 缓存陈旧 Flutter index。
 
 ### 测试
-- 新增 `tests/test_customer_web_entry.py`（TestClient）：无构建→503 引导页；临时 flutter 目录→ index/SPA fallback/根资产/`/images` 可取、缺失资产 404。
-- 重写 `tests/ui_test.py` 顾客段：`flt-semantics` DOM 驱动（进店→菜品详情→加购→下单+截图+控制台报错捕获）；若语义选择器实测不稳，降级为启动冒烟+截图，点击链路由联调浏览器实测兜底（交付如实说明）。商家段（H5 DOM）保留。
+
+测试文件的新增、重写和受影响测试的修复已随测试文档 005 的删除不再保留（2026-12-19 曾登记到 005 §3.2 并从计划里删除）。自动化测试清单与回归指引见[测试文档 004](../test/004-后端与顾客端自动化测试清单.md)。
 
 ## 三、文档（ADR + Spec + 两端登记）
 
@@ -49,20 +47,10 @@
 
 ## 四、联调执行（端到端）
 
-1. `cd web && flutter analyze && flutter test`（17 文件全绿，config/semantics 改动破坏则修复）。
-2. `flutter build web` → `python app/backend/scripts/sync_flutter_web.py` → 清理 sw.js/pwa.js、删 `static/customer/`。
-3. 重写 `seed.py` → 停服删 `data/somnia.db*` → `python run.py` 重建 → 修复 4 个引用旧数据的测试 → **全量 pytest** + `smoke_test.py`（live）+ 重写后 `ui_test.py`。
-4. **浏览器两端联调实测**（browser-use 截图）：
-   - 顾客：`/t/t-a1b2c3` → Flutter 菜单页加载"XX 烧烤"52 道烧烤菜（本地图与 https 图均渲染）→ **菜品详情**（香菜牛肉价格/月销/辣度规格加价、干鱿鱼售罄置灰拦截）→ 加购 → 确认 → 提交订单；
-   - 商家：`/m/` manager 登录 → 看到顾客新订单 → 接单；
-   - 顾客：订单状态页 5s 轮询内变已接单；
-   - 落地页 `/` 与商家 QR 弹窗 URL 均 `{base}/t/{code}` 且进入 Flutter 页；控制台无报错。
-5. `.gitignore` 登记产物；`git status` 核对无构建产物/DB 误提交。
+联调的测试步骤、命令和交付时要汇报的验证项已随测试文档 005 的删除不再保留（2026-12-19 曾登记到 005 §3.2 并从计划里删除）。自动化测试清单与回归指引见[测试文档 004](../test/004-后端与顾客端自动化测试清单.md)。其中不属于测试的两步：
 
-## 五、验证与交付说明
-
-- 如实汇报：flutter analyze/test、全量 pytest、smoke/ui_test、浏览器 E2E 截图链路（顾客下单↔商家接单↔状态轮询）、菜单 API 返回 52 道+图片可访问。
-- 已知限制如实说明：部署强依赖 Flutter 构建（无构建时 /t/ 引导页）；顾客端无离线 SW；本地库需重建（旧演示数据重置）；若 ui_test 语义选择器不稳则顾客段降级为启动冒烟、链路由联调实测兜底。
+1. `flutter build web` → `python app/backend/scripts/sync_flutter_web.py` → 清理 sw.js/pwa.js、删 `static/customer/`。
+2. `.gitignore` 登记产物；`git status` 核对无构建产物/DB 误提交。
 
 ## 关键文件清单
 
